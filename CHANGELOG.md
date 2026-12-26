@@ -11,6 +11,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Segurança
 - Segurança: frontmatter `---js` não é mais executado; links (inclusive pendentes) não levam gravações nem cópias para fora do projeto; `token_env` só aceita nomes `HARNESS_*` ou liberados em `HARNESS_ALLOWED_TOKEN_ENVS`; resposta vazia ou em HTML da registry é recusada.
+- Segurança: `..` depois de link, `.harness/.state/` com links e skills que são link para fora (espelho do Copilot e `.mdc` do Cursor) também são barrados; o dry-run do Copilot passa a refletir o que o sync gravaria.
 - `sync --dry-run` simula o mesmo conteúdo do `sync`; skill nova com `globs` já carrega no primeiro `sync`; `skill-sync`, `rule-sync`, `metrics`, `memory` e `trace` recusam flag desconhecida.
 - `GITHUB_TOKEN` e tokens de registry só vão para o destino certo, por HTTPS
 - `init` não adiciona mais dependência ao `package.json` (o nome no npm é de terceiro); aviso para quem já a tem

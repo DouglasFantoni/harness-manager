@@ -13,5 +13,7 @@ export function matter(input: string): grayMatter.GrayMatterFile<string> {
 }
 
 export namespace matter {
-  export const stringify = (body: string, data: object): string => grayMatter.stringify(body, data)
+  // como objeto: com uma string, o gray-matter a reinterpretaria com as engines padrão (eval)
+  export const stringify = (body: string, data: object): string =>
+    grayMatter.stringify({ content: body }, data)
 }
