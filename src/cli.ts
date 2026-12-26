@@ -16,7 +16,8 @@ import { runSync } from './sync.js'
 const [,, command, ...args] = process.argv
 
 const USAGE = `
-  AI Harness — usage:
+  AI Harness (pacote kit-harness) — usage:
+  O comando também atende por "kit-harness": kit-harness sync = harness sync.
 
     harness init [--force]               Bootstrap harness in current project
     harness sync                         Regenerate adapters for active tools

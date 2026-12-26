@@ -38,8 +38,13 @@ jobs:
       - name: Smoke test
         run: node dist/cli.js --help
 
-      - name: Pack
-        run: npm pack
+      # Só empacota: nada é publicado no npm por este workflow
+      - name: Pack (kit-harness)
+        run: |
+          npm pack
+          npm install -g --prefix /tmp/kit ./kit-harness-*.tgz
+          /tmp/kit/bin/kit-harness --help > /dev/null
+          /tmp/kit/bin/harness --help > /dev/null
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -47,4 +52,4 @@ jobs:
           generate_release_notes: true
           files: |
             CHANGELOG.md
-            *.tgz
+            kit-harness-*.tgz

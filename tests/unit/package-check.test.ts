@@ -4,7 +4,7 @@ import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runInit } from '../../src/commands/init.js'
-import { findThirdPartyHarnessDep } from '../../src/package-check.js'
+import { findThirdPartyHarnessDep, PACKAGE_NAME } from '../../src/package-check.js'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..')
 let root: string
@@ -31,6 +31,26 @@ describe('pacote de terceiro', () => {
     }
   })
 
+  it('o nome deste pacote não é tratado como terceiro; os antigos continuam sendo', async () => {
+    await writeFile(join(root, 'package.json'), JSON.stringify({
+      devDependencies: { 'kit-harness': '^1.0.0' },
+      optionalDependencies: { '@ai-harness/sync': '1.x' },
+    }))
+    expect(await findThirdPartyHarnessDep(root)).toEqual(['@ai-harness/sync@1.x (optionalDependencies)'])
+  })
+
+  it('o pacote se chama kit-harness e expõe os dois binários', async () => {
+    const pkg = JSON.parse(await readFile(join(REPO, 'package.json'), 'utf-8'))
+    const lock = JSON.parse(await readFile(join(REPO, 'package-lock.json'), 'utf-8'))
+    expect(pkg.name).toBe(PACKAGE_NAME)
+    expect(lock.name).toBe(PACKAGE_NAME)
+    expect(lock.packages[''].name).toBe(PACKAGE_NAME)
+    // `npx kit-harness` procura um binário com o nome do pacote
+    expect(pkg.bin).toEqual({ harness: './dist/cli.js', 'kit-harness': './dist/cli.js' })
+    // ainda não publicado: `private` impede um `npm publish` por engano
+    expect(pkg.private).toBe(true)
+  })
+
   it('init não altera o package.json', async () => {
     vi.spyOn(process, 'cwd').mockReturnValue(root)
     vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -42,14 +62,26 @@ describe('pacote de terceiro', () => {
   })
 
   it('nenhum texto manda rodar o harness com npx', async () => {
-    const files = ['README.md', 'HOW_IT_WORKS.md'].map(f => join(REPO, f))
+    const files = ['README.md', 'HOW_IT_WORKS.md', 'CHANGELOG.md'].map(f => join(REPO, f))
     for (const dir of ['src', 'scaffold']) {
       for (const e of await readdir(join(REPO, dir), { recursive: true, withFileTypes: true })) {
         if (e.isFile()) files.push(join(e.parentPath, e.name))
       }
     }
     for (const file of files) {
-      expect(await readFile(file, 'utf-8'), file).not.toMatch(/npx (-y )?(@ai-harness|harness)/)
+      const text = await readFile(file, 'utf-8')
+      // `npx harness` e `npx @ai-harness/cli` baixam pacotes de outras pessoas
+      expect(text, file).not.toMatch(/npx (-y )?(@ai-harness|harness\b)/)
+      expect(text, file).not.toMatch(/(npm (i|install|add)|pnpm (add|dlx)|yarn add)( -\S+)* (@ai-harness\/|harness(@|\s|$))/m)
+    }
+  })
+
+  it('a documentação não afirma que o pacote já está no npm', async () => {
+    const readme = await readFile(join(REPO, 'README.md'), 'utf-8')
+    expect(readme).toMatch(/ainda não está publicado no npm/)
+    for (const file of ['README.md', 'HOW_IT_WORKS.md', 'scaffold/README.md']) {
+      const text = await readFile(join(REPO, file), 'utf-8')
+      expect(text, file).not.toMatch(/(npx|npm (i|install)( -g)?|pnpm add( -D)?|pnpm dlx) kit-harness\b/)
     }
   })
 })

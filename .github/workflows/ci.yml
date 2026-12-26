@@ -69,3 +69,10 @@ jobs:
           node $GITHUB_WORKSPACE/dist/cli.js sync
           grep -q '# minhas instrucoes' CLAUDE.md
           grep -qx 'minha skill' .claude/skills/mine/SKILL.md
+
+      - name: Smoke test — pacote kit-harness instala os dois binários
+        run: |
+          npm pack
+          npm install -g --prefix /tmp/kit ./kit-harness-*.tgz
+          /tmp/kit/bin/kit-harness --help > /dev/null
+          /tmp/kit/bin/harness --help > /dev/null

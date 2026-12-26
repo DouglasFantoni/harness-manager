@@ -1,4 +1,4 @@
-# Project Context — @ai-harness/cli
+# Project Context — kit-harness
 
 > Gerado automaticamente pelo harness sync. Não edite manualmente.
 
@@ -31,7 +31,7 @@ single
 - `scaffold/`
 
 ## Packages Internos
-- `.` → **@ai-harness/cli** v1.0.0
+- `.` → **kit-harness** v1.0.0
 
 ## Convenções
 - **Branch**: `feat|fix|chore/{description}`

@@ -25,23 +25,31 @@
 
 ## Instalação
 
-> **Este projeto não está publicado no npm.** Os nomes `@ai-harness/cli`, `harness` e `harness-manager` no registry são pacotes de terceiros: não os instale e não use `npx` para rodar o harness. Instale a partir do código:
+O pacote se chama **`kit-harness`** e instala dois comandos equivalentes: `harness` e `kit-harness`.
+
+> **O pacote ainda não está publicado no npm.** Até a publicação, instale a partir do código (abaixo) e não use `npx` nem o registry para obter o harness. Os nomes `@ai-harness/cli`, `harness` e `harness-manager` no registry são pacotes de terceiros: nunca os instale.
 
 ```bash
 git clone https://github.com/DouglasFantoni/harness-manager.git
 cd harness-manager
 npm ci && npm run build && npm pack
 
-# comando `harness` disponível em qualquer projeto
-npm install -g ./ai-harness-cli-1.0.0.tgz
+# comandos `harness` e `kit-harness` disponíveis em qualquer projeto
+npm install -g ./kit-harness-1.0.0.tgz
 
 # ou, por projeto
-pnpm add -D file:../harness-manager/ai-harness-cli-1.0.0.tgz
+pnpm add -D file:../harness-manager/kit-harness-1.0.0.tgz
 ```
 
 Para atualizar, repita os passos acima. Não use `npm update -g`: ele procura o nome no registry.
 
-Se o seu `package.json` tem `"@ai-harness/cli": "latest"` (adicionado por versões antigas do `init`), remova a dependência antes do próximo install.
+Se o seu `package.json` tem `"@ai-harness/cli": "latest"` (adicionado por versões antigas do `init`), remova a dependência antes do próximo install: esse nome é de outra pessoa. O `harness sync` avisa enquanto ela estiver lá.
+
+---
+
+## Estrutura
+
+```
 .harness/
 ├── harness.config.json          ← quais IAs estão ativas e suas capacidades
 ├── project-details.json         ← específico do projeto (gerado no --init)
@@ -104,9 +112,7 @@ Se o seu `package.json` tem `"@ai-harness/cli": "latest"` (adicionado por versõ
 │   ├── metrics.md               ← qualidade ao longo do tempo
 │   └── changelog.md             ← histórico de mudanças no harness
 │
-└── sync/                        ← o executável do harness
-    ├── index.ts
-    └── lib/
+└── .state/                      ← manifesto do que foi gerado e backups (fora do git)
 ```
 
 ---
