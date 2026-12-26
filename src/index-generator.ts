@@ -1,5 +1,6 @@
 import { resolve } from 'path'
 import { OutputWriter, withWriter } from './safe-write.js'
+import type { ProjectSkill } from './project-skills.js'
 import type { SkillMeta, CommandMeta, HookMeta } from './types.js'
 
 function harnessRoot() { return resolve(process.cwd(), '.harness') }
@@ -14,10 +15,11 @@ export async function generateIndexFiles(
   hooks: HookMeta[],
   dryRun = false,
   writer?: OutputWriter,
+  projectSkills: ProjectSkill[] = [],
 ): Promise<string[]> {
   return withWriter(process.cwd(), dryRun, writer, async out => {
     const writes = [
-      await generateSkillsIndex(skills, out),
+      await generateSkillsIndex(skills, projectSkills, out),
       await generateCommandsIndex(commands, out),
       await generateHooksIndex(hooks, out),
     ]
@@ -27,7 +29,33 @@ export async function generateIndexFiles(
 
 // ─── Skills _index.md ─────────────────────────────────────────────────────────
 
-async function generateSkillsIndex(skills: SkillMeta[], out: OutputWriter): Promise<string | null> {
+/** Teto de skills do projeto no índice (ele é lido em toda sessão). */
+const MAX_PROJECT_SKILLS = 40
+
+function projectSkillsSection(projectSkills: ProjectSkill[]): string {
+  if (!projectSkills.length) return ''
+  const shown = projectSkills.slice(0, MAX_PROJECT_SKILLS)
+  const more = projectSkills.length - shown.length
+  return [
+    '## Skills do projeto (fora do harness)',
+    '',
+    'Mantidas pelo projeto nas pastas das ferramentas. O harness só as lista: não move, não copia e não altera.',
+    'Use-as como as demais: leia o arquivo indicado quando o domínio do arquivo ou da task corresponder.',
+    '',
+    '| Skill | Arquivo | Quando usar |',
+    '|-------|---------|-------------|',
+    ...shown.map(s => `| \`${s.name}\` | \`${s.path}\` | ${s.description || '—'} |`),
+    ...(more > 0 ? ['', `… e mais ${more} nas mesmas pastas.`] : []),
+    '',
+    '',
+  ].join('\n')
+}
+
+async function generateSkillsIndex(
+  skills: SkillMeta[],
+  projectSkills: ProjectSkill[],
+  out: OutputWriter,
+): Promise<string | null> {
   const rows = skills.map(s => {
     const exposes = s.exposes_command.length ? s.exposes_command.join(', ') : '—'
     const required = s.required_by.length ? s.required_by.join(', ') : '—'
@@ -44,7 +72,7 @@ async function generateSkillsIndex(skills: SkillMeta[], out: OutputWriter): Prom
 |-------|---------|--------|---------------|---------------|
 ${rows.join('\n')}
 
-## Legenda
+${projectSkillsSection(projectSkills)}## Legenda
 
 - 🔄 Skill da registry oficial (sincronizável via \`harness skill-sync\`)
 - 📁 Skill local do projeto

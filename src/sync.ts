@@ -10,6 +10,7 @@ import { printContextBudgetWarnings } from './context-budget.js'
 import { generateContext } from './context-gen.js'
 import { legacyIgnoreWarnings, updateGitignore } from './gitignore.js'
 import { generateIndexFiles } from './index-generator.js'
+import { DEFAULT_SKILL_FOLDERS, discoverProjectSkills } from './project-skills.js'
 import { loadRegistry } from './registry.js'
 import { warnThirdPartyHarnessDep } from './package-check.js'
 import { missingPlaceholders, resetWarnings } from './resolver.js'
@@ -140,6 +141,15 @@ export async function runSync(flags: SyncFlags): Promise<void> {
     if (raw !== null) hook.weight = Math.round((await countTokens(raw)) / 10) * 10
   }
 
+  // Skills que o projeto mantém em .claude/skills etc.: só entram no índice
+  const projectSkills = await discoverProjectSkills({
+    projectRoot: process.cwd(),
+    folders: [...DEFAULT_SKILL_FOLDERS, ...(config.skills?.targets ?? [])],
+    source: config.skills?.source ?? '.harness/skills',
+    harnessSkills: registry.skills.map(s => s.name),
+    writer,
+  })
+
   // Gera _index.md legíveis para a IA a partir dos JSONs
   const indexFiles = await generateIndexFiles(
     registry.skills,
@@ -147,6 +157,7 @@ export async function runSync(flags: SyncFlags): Promise<void> {
     registry.hooks,
     flags.dryRun,
     writer,
+    projectSkills,
   )
   if (indexFiles.length > 0) {
     const verb = flags.dryRun ? 'seria atualizado' : 'atualizado'

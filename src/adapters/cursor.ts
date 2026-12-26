@@ -4,6 +4,7 @@ import { basename, resolve } from 'path'
 import { DEFAULT_AGENT_SKILLS_MIRROR_ROOT } from '../config.js'
 import { glossaryPointer } from '../content-status.js'
 import { loadAllRules } from '../harness-utils.js'
+import { qualifyHarnessPaths } from '../harness-paths.js'
 import { resolvePlaceholders } from '../resolver.js'
 import { OutputWriter, withWriter } from '../safe-write.js'
 import type { AdapterResult, ProjectDetails, Registry, ToolConfig } from '../types.js'
@@ -91,7 +92,10 @@ export class CursorAdapter {
       if (!raw) continue
 
       const { data, content } = matter(raw)
-      const resolved = resolvePlaceholders(content, this.project, { missing: 'label' })
+      const resolved = await qualifyHarnessPaths(
+        resolvePlaceholders(content, this.project, { missing: 'label' }),
+        getRoot(),
+      )
 
       const mdc = this.buildMdc({
         description: data.description ?? cmd.description,

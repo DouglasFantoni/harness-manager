@@ -30,6 +30,8 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - Um link por skill em vez de um link da pasta
 - Conteúdo gerado em bloco delimitado; `CLAUDE.md` e `.cursor/rules/` saem do `.gitignore` gerado
 - Comandos do Claude Code em `.claude/commands/harness/` (`/harness:*`)
+- Comandos gerados citam os arquivos do harness com o prefixo `.harness/`, usam o nome real (`/harness:review`) no título e declaram `allowed-tools` só para typecheck, lint e test do projeto; sem permissão, o resultado diz "não executado"
+- `skills/_index.md` lista também as skills que o projeto mantém em `.claude/skills`, `.cursor/skills` e `.github/skills` (só leitura; nada é movido)
 - Hooks padrão menores; o sync não altera mais `SKILL.md` nem rule packs
 
 ### Migração
