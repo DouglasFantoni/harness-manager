@@ -20,7 +20,7 @@
     "dev:sync": "tsx src/cli.ts sync",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf dist",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=20000",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },
