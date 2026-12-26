@@ -1,3 +1,8 @@
+---
+name: spec-reader
+description: "Carrega specs e rastreia critérios de aceite. Use ao implementar ou revisar feature, user story ou critério de aceite com spec em specs/."
+---
+
 # Skill: Spec Reader
 
 ## Meta

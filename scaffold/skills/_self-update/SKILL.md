@@ -1,3 +1,8 @@
+---
+name: _self-update
+description: "Evolução supervisionada do harness. Use somente quando o usuário invocar /harness-update; nunca como efeito colateral de outra task."
+---
+
 # Skill: Self-Update
 
 ## Meta

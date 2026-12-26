@@ -236,6 +236,11 @@ Skills são o conhecimento especializado do harness. Cada skill encapsula as reg
 Copie `skills/_template/SKILL.md` e preencha:
 
 ```markdown
+---
+name: nome-da-skill     ← igual ao nome da pasta
+description: "..."      ← o que faz e quando usar
+---
+
 # Skill: {Nome}
 
 ## Meta
@@ -254,6 +259,8 @@ conflicts_with: []      ← skills que não devem ser carregadas junto
 ## Checklist de execução
 ## Referências
 ```
+
+O frontmatter `name`/`description` é o que Claude Code, Cursor e Copilot leem para escolher a skill. Skills sem ele continuam funcionando; o `sync` nunca o acrescenta nem altera o `SKILL.md`.
 
 ### Budget de contexto
 

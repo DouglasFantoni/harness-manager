@@ -268,7 +268,18 @@ harness sync
 # 🆕 skill detectada e registrada: meu-dominio (backend)
 ```
 
-O sync injeta `sync: false` e a seção `HARNESS:CUSTOM` em itens locais.
+O sync registra o item local com `sync: false` no `index.json`, sem alterar o arquivo.
+
+Comece o `SKILL.md` com frontmatter, para a ferramenta saber quando usar a skill:
+
+```markdown
+---
+name: meu-dominio
+description: "O que a skill faz e quando usar"
+---
+```
+
+Skills sem frontmatter continuam funcionando. O `sync` não o acrescenta; escreva você mesmo (nas skills padrão, `harness init --force` traz a versão com frontmatter, com backup).
 
 ---
 

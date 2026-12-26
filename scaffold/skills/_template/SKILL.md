@@ -1,3 +1,8 @@
+---
+name: nome-da-skill
+description: "O que a skill faz e quando usar. É o que a ferramenta lê para escolher a skill."
+---
+
 # Skill: {Nome}
 
 > Copie este arquivo para `skills/{domain}/SKILL.md` e preencha todos os campos.

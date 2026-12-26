@@ -32,6 +32,8 @@ Com base nesses arquivos, gere uma skill completa para o domínio: **[NOME DO DO
 
 Diretrizes para cada campo:
 
+- **Frontmatter**: `name` igual ao nome da pasta (minúsculas, números e hífens) e `description`
+  em uma frase com o que a skill faz e quando usar.
 - **Quando usar**: Seja específico. Quais tipos de arquivo ou task disparam esta skill?
 - **Quando NÃO usar**: Quais situações parecidas mas diferentes NÃO devem usar esta skill?
 - **Contexto essencial**: Seja cirúrgico — cada linha custa tokens toda vez que a skill

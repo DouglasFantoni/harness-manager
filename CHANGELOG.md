@@ -10,6 +10,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Não publicado]
 
 ### Adicionado
+- Frontmatter `name`/`description` nas skills do scaffold e da registry (1.0.1). Opcional: skills sem ele continuam funcionando e nenhum `SKILL.md` existente é alterado pelo `sync`. O espelho do Cursor usa a `description` da skill e não repete o frontmatter
 - `harness doctor`: diagnóstico somente leitura da instalação, com como resolver cada achado; sai com 1 em erro (`--strict` inclui avisos; `--json` para máquinas)
 
 ### Segurança

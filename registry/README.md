@@ -54,13 +54,17 @@ Defina `sync: false` no Meta da skill:
 sync: false
 ```
 
+## Frontmatter
+
+Toda skill da registry começa com `name` (igual ao nome da pasta) e `description` (o que faz e quando usar). Skills sem frontmatter, de registries privadas ou antigas, continuam instaláveis.
+
 ## Skills disponíveis
 
 | Skill | Descrição | Versão |
 |-------|-----------|--------|
-| `nestjs` | NestJS — services, controllers, módulos, injeção de dependência | 1.0.0 |
-| `nextjs` | Next.js — App Router, Server Components, RSC patterns | 1.0.0 |
-| `payroll` | Folha de pagamento — INSS, IRRF, FGTS, taxSnapshot | 1.0.0 |
+| `nestjs` | NestJS — services, controllers, módulos, injeção de dependência | 1.0.1 |
+| `nextjs` | Next.js — App Router, Server Components, RSC patterns | 1.0.1 |
+| `payroll` | Folha de pagamento — INSS, IRRF, FGTS, taxSnapshot | 1.0.1 |
 
 ---
 
@@ -84,6 +88,6 @@ harness rule-sync --check      # verifica versões
 | Pack | Descrição | Versão |
 |------|-----------|--------|
 | `typescript` | Tipos, imports, nullability, async, validação | 1.0.0 |
-| `nestjs` | Estrutura, providers, DTOs, config, exceptions | 1.0.0 |
+| `nestjs` | Estrutura, providers, DTOs, config, exceptions | 1.0.1 |
 | `security` | Dados sensíveis, auth, inputs, APIs, dependências | 1.0.0 |
 | `git` | Commits, branches, PRs, o que nunca fazer | 1.0.0 |

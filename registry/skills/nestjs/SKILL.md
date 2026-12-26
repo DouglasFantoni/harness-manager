@@ -1,9 +1,14 @@
+---
+name: nestjs
+description: "Convenções de NestJS. Use ao criar, editar ou revisar services, controllers, modules, guards, interceptors, pipes ou providers."
+---
+
 # Skill: NestJS
 
 ## Meta
 
 ```yaml
-version: "1.0.0"
+version: "1.0.1"
 domain: "backend"
 weight: ~700
 exposes_command: []

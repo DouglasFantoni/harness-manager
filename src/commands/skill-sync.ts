@@ -12,6 +12,7 @@ import {
     resolveSkillUrl,
 } from '../registry-remote.js'
 import { extractMeta, extractVersion, injectLocalMeta, sameIgnoringSyncDate } from '../remote-meta.js'
+import { keepLocalFrontmatter, renameInFrontmatter } from '../skill-frontmatter.js'
 
 function harnessDir() { return resolve(process.cwd(), '.harness') }
 function skillsDir() { return resolve(harnessDir(), 'skills') }
@@ -104,7 +105,7 @@ export async function runSkillAdd(args: string[]): Promise<void> {
   }
 
   const version = extractVersion(remote) ?? undefined
-  const withMeta = injectLocalMeta(remote, {
+  const withMeta = injectLocalMeta(renameInFrontmatter(remote, installName), {
     source: url,
     version,
     synced_at: today(),
@@ -175,7 +176,7 @@ async function syncSkill(name: string, dryRun: boolean): Promise<SyncResult> {
 
   if (!remoteVersion) {
     const current = injectCustomBlock(local, extractCustomBlock(local))
-    if (sameIgnoringSyncDate(mergeSkill(local, remote, meta), current)) {
+    if (sameIgnoringSyncDate(mergeSkill(local, remote, meta, name), current)) {
       return { skill: name, status: 'up-to-date', fromVersion: meta.version ?? 'sem versão' }
     }
   }
@@ -186,7 +187,7 @@ async function syncSkill(name: string, dryRun: boolean): Promise<SyncResult> {
       console.log(warning)
       await logChangelogIfPresent(meta.source, registryConfig, meta)
     }
-    const merged = mergeSkill(local, remote, meta)
+    const merged = mergeSkill(local, remote, meta, name)
     await writeFile(skillPath, merged, 'utf-8')
   }
 
@@ -264,13 +265,14 @@ async function checkUpdates(target?: string): Promise<void> {
  * - Todo o restante do conteúdo
  * - version (atualiza para a versão remota)
  */
-function mergeSkill(local: string, remote: string, localMeta: SkillMeta): string {
+function mergeSkill(local: string, remote: string, localMeta: SkillMeta, name: string): string {
   // 1. Extrai customizações locais
   const customBlock = extractCustomBlock(local)
 
   // 2. Injeta meta local no remote (preserva source, sync; atualiza synced_at)
   const remoteVersion = extractVersion(remote)
-  const merged = injectLocalMeta(remote, {
+  const source = keepLocalFrontmatter(renameInFrontmatter(remote, name), local)
+  const merged = injectLocalMeta(source, {
     source: localMeta.source,
     version: remoteVersion ?? localMeta.version,
     synced_at: today(),
