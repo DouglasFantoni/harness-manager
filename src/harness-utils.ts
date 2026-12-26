@@ -1,5 +1,18 @@
 
 /**
+ * Tira do contexto o que é só controle do registry: o bloco `## Meta` e a seção
+ * de customizações quando está vazia. O arquivo continua intacto.
+ */
+export function stripPackBookkeeping(content: string): string {
+  return content
+    .replace(/^## Meta\s*\n+```yaml\r?\n[\s\S]*?\n```[ \t]*\r?\n?/m, '')
+    .replace(
+      /^## Customizações do projeto\s*\n+<!-- HARNESS:CUSTOM:START -->\s*<!-- HARNESS:CUSTOM:END -->[ \t]*\r?\n?/m,
+      '',
+    )
+}
+
+/**
  * Carrega todas as regras do projeto:
  * - .harness/core/rules.md (arquivo base, sempre)
  * - .harness/core/rules/*.md (packs instalados via rule-add)
@@ -30,7 +43,7 @@ export async function loadAllRules(harnessRoot: string): Promise<string> {
     for (const pack of packs) {
       const raw = await readFile(resolve(harnessRoot, 'core/rules', pack), 'utf-8')
       const { content } = matter(raw)
-      parts.push(content.trim())
+      parts.push(stripPackBookkeeping(content).trim())
     }
   } catch {}
 
