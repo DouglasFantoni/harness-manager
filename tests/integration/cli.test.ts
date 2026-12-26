@@ -11,7 +11,8 @@ const run = promisify(execFile)
 
 let root: string
 const cli = (...args: string[]) =>
-  run(join(REPO, 'node_modules/.bin/tsx'), [join(REPO, 'src/cli.ts'), ...args], { cwd: root })
+  // pelo node: `node_modules/.bin/tsx` é um script de shell, que o Windows não executa
+  run(process.execPath, [join(REPO, 'node_modules/tsx/dist/cli.mjs'), join(REPO, 'src/cli.ts'), ...args], { cwd: root })
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'harness-cli-'))

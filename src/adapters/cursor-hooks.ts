@@ -40,7 +40,8 @@ export async function readHarnessHookBody(
 ): Promise<string | null> {
   const raw = await readFile(resolve(harnessRoot, 'hooks', hook.file), 'utf-8').catch(() => null)
   if (!raw) return null
-  const { content } = matter(raw)
+  // CRLF (autocrlf no Windows) vazaria como \r\n para o hooks.json versionado
+  const { content } = matter(raw.replace(/\r\n/g, '\n'))
   return content.trim()
 }
 
