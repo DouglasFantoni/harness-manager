@@ -434,6 +434,9 @@ harness sync --only claude-code
 
 # Força regeneração do context.md mesmo sem mudanças detectadas
 harness sync --force-context
+
+# Diagnostica a instalação sem alterar nada e diz como resolver
+harness doctor
 ```
 
 ### O que o harness preserva

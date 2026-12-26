@@ -9,6 +9,9 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+### Adicionado
+- `harness doctor`: diagnóstico somente leitura da instalação, com como resolver cada achado; sai com 1 em erro (`--strict` inclui avisos; `--json` para máquinas)
+
 ### Segurança
 - `GITHUB_TOKEN` e tokens de registry só vão para o destino certo, por HTTPS
 - `init` não adiciona mais dependência ao `package.json` (o nome no npm é de terceiro); aviso para quem já a tem

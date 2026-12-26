@@ -69,3 +69,4 @@ jobs:
           node $GITHUB_WORKSPACE/dist/cli.js sync
           grep -q '# minhas instrucoes' CLAUDE.md
           grep -qx 'minha skill' .claude/skills/mine/SKILL.md
+          node $GITHUB_WORKSPACE/dist/cli.js doctor

@@ -91,6 +91,9 @@ harness init
 
 # Uso diário — regenera os adapters para as tools ativas
 harness sync
+
+# Algo estranho? Diagnóstico somente leitura
+harness doctor
 ```
 
 **`init`** inspeciona seu projeto automaticamente:
@@ -103,6 +106,8 @@ harness sync
 Gera um `project-details.json` preenchido e **para para pedir revisão** antes de fazer qualquer outra coisa. Sem suposições silenciosas.
 
 **`sync`** lê `harness.config.json` e `project-details.json`, resolve `{{placeholders}}` como `{{commands.typecheck}}` → `pnpm typecheck` e escreve os arquivos de adapter para cada tool ativa. Arquivos da pessoa são preservados: em `CLAUDE.md` só o bloco `HARNESS:GENERATED` é atualizado, cada skill é ligada individualmente em `.claude/skills` (e nas demais ferramentas) e só o que o harness gerou é regravado ou removido. No Claude Code os comandos viram `/harness:review`, `/harness:setup` etc. Edite sempre a fonte em `.harness/` e rode `harness sync` de novo.
+
+**`doctor`** confere a instalação sem gravar nada: riscos (como o pacote de terceiro no npm), arquivos desatualizados ou em conflito, links quebrados e sobras de versões antigas. Diz como resolver cada item e sai com código 1 se houver erro.
 
 ---
 
