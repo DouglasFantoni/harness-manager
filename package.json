@@ -58,26 +58,5 @@
       "import": "./dist/sync.js",
       "types": "./dist/sync.d.ts"
     }
-  },
-  "vitest": {
-    "environment": "node",
-    "include": [
-      "src/**/*.test.ts",
-      "tests/**/*.test.ts"
-    ],
-    "coverage": {
-      "provider": "v8",
-      "reporter": [
-        "text",
-        "lcov"
-      ],
-      "include": [
-        "src/**/*.ts"
-      ],
-      "exclude": [
-        "src/cli.ts",
-        "src/**/*.test.ts"
-      ]
-    }
   }
 }
