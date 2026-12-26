@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, rm, writeFile } from 'fs/promises'
+import { access, mkdir, readFile, rm, symlink, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { resolve } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -322,17 +322,37 @@ describe('CursorAdapter', () => {
     expect(await fileExists(resolve(TMP, '.cursor/mcp.recommended.json'))).toBe(false)
   })
 
-  it('remove subtree espelhada obsoleta na próxima sync', async () => {
+  it('remove do mirror a skill apagada da fonte e mantém arquivo manual', async () => {
     const { CursorAdapter } = await import('../../src/adapters/cursor.js')
     const adapter = new CursorAdapter(cursorConfig, project, registry)
     await adapter.generate()
-    const stale = resolve(TMP, '.cursor/skills/_harness/skills/stale-manual/SKILL.md')
-    await mkdir(resolve(stale, '..'), { recursive: true })
-    await writeFile(stale, '---\nname: stale\n---\n', 'utf-8')
-    expect(await fileExists(stale)).toBe(true)
+    const mirrored = resolve(TMP, '.cursor/skills/_harness/skills/test-domain/SKILL.md')
+    const manual = resolve(TMP, '.cursor/skills/_harness/skills/stale-manual/SKILL.md')
+    await mkdir(resolve(manual, '..'), { recursive: true })
+    await writeFile(manual, '---\nname: stale\n---\n', 'utf-8')
+    await rm(resolve(TMP, '.harness/skills/test-domain'), { recursive: true })
     await adapter.generate()
+    expect(await fileExists(mirrored)).toBe(false)
+    expect(await fileExists(manual)).toBe(true)
+  })
+
+  it('não espelha hooks/_index.md e remove o resíduo antigo', async () => {
+    const { CursorAdapter } = await import('../../src/adapters/cursor.js')
+    await writeFile(resolve(TMP, '.harness/hooks/_index.md'), '# Hooks Registry\n')
+    const stale = resolve(TMP, '.cursor/skills/_harness/hooks/_index/SKILL.md')
+    await mkdir(resolve(stale, '..'), { recursive: true })
+    await writeFile(stale, '---\nname: "_index"\ndescription: "Harness hook: _index"\n---\n')
+    await new CursorAdapter(cursorConfig, project, registry).generate()
     expect(await fileExists(stale)).toBe(false)
-    expect(await fileExists(resolve(TMP, '.cursor/skills/_harness/skills/test-domain/SKILL.md'))).toBe(true)
+    expect(await fileExists(resolve(TMP, '.cursor/skills/_harness/skills/_template/SKILL.md'))).toBe(false)
+  })
+
+  it('não grava mirror dentro da fonte através de um link antigo', async () => {
+    const { CursorAdapter } = await import('../../src/adapters/cursor.js')
+    await mkdir(resolve(TMP, '.cursor'), { recursive: true })
+    await symlink('../.harness/skills', resolve(TMP, '.cursor/skills'), 'dir')
+    await new CursorAdapter(cursorConfig, project, registry).generate()
+    expect(await fileExists(resolve(TMP, '.harness/skills/_harness'))).toBe(false)
   })
 })
 

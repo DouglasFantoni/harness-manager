@@ -23,7 +23,12 @@ export class CopilotAdapter {
   ) {}
 
   async generate(dryRun = false, writer?: OutputWriter): Promise<AdapterResult> {
+    return withWriter(getRoot(), dryRun, writer, out => this.generateWith(out, dryRun))
+  }
+
+  private async generateWith(writer: OutputWriter, dryRun: boolean): Promise<AdapterResult> {
     const root = getRoot()
+    const first = writer.results.length
     const mirrorRootRel = this.copilotMirrorRootRel()
 
     const mirrorFiles = await mirrorHarnessForCopilot({
@@ -32,6 +37,7 @@ export class CopilotAdapter {
       skills: this.registry.skills,
       hooks: this.registry.hooks,
       dryRun,
+      writer,
     })
 
     const sections: string[] = []
@@ -48,19 +54,16 @@ export class CopilotAdapter {
 
     const outputPath = resolve(root, this.toolConfig.context_file!)
 
-    return withWriter(root, dryRun, writer, async out => {
-      const first = out.results.length
-      await out.writeBlock(outputPath, resolved, {
-        isLegacy: existing =>
-          existing.startsWith('# GitHub Copilot Instructions — ') &&
-          existing.includes('> Gerado pelo harness sync. Não edite manualmente.'),
-      })
-      return {
-        files: [...mirrorFiles, outputPath],
-        results: out.results.slice(first),
-        alwaysOn: [outputPath],
-      }
+    await writer.writeBlock(outputPath, resolved, {
+      isLegacy: existing =>
+        existing.startsWith('# GitHub Copilot Instructions — ') &&
+        existing.includes('> Gerado pelo harness sync. Não edite manualmente.'),
     })
+    return {
+      files: [...mirrorFiles, outputPath],
+      results: writer.results.slice(first),
+      alwaysOn: [outputPath],
+    }
   }
 
   private copilotMirrorRootRel(): string {

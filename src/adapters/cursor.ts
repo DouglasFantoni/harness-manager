@@ -52,6 +52,7 @@ export class CursorAdapter {
         projectRoot: root,
         mirrorRootRel,
         dryRun,
+        writer: out,
       })
       files.push(...mirrorFiles)
     }
