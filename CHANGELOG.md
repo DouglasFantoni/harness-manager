@@ -13,6 +13,8 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - `harness doctor`: diagnóstico somente leitura da instalação, com como resolver cada achado; sai com 1 em erro (`--strict` inclui avisos; `--json` para máquinas)
 
 ### Segurança
+- Segurança: frontmatter `---js` não é mais executado; links (inclusive pendentes) não levam gravações nem cópias para fora do projeto; `token_env` só aceita nomes `HARNESS_*` ou liberados em `HARNESS_ALLOWED_TOKEN_ENVS`; resposta vazia ou em HTML da registry é recusada.
+- `sync --dry-run` simula o mesmo conteúdo do `sync`; skill nova com `globs` já carrega no primeiro `sync`; `skill-sync`, `rule-sync`, `metrics`, `memory` e `trace` recusam flag desconhecida.
 - `GITHUB_TOKEN` e tokens de registry só vão para o destino certo, por HTTPS
 - `init` não adiciona mais dependência ao `package.json` (o nome no npm é de terceiro); aviso para quem já a tem
 - Projeto marcado como privado; a tag gera GitHub Release com o `.tgz`
@@ -21,6 +23,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - Buscas remotas têm tempo limite de 30s
 
 ### Corrigido
+- `skill-sync` e `rule-sync` não perdem mais edições feitas fora do bloco `HARNESS:CUSTOM`: antes de substituir, guardam cópia em `.harness/.state/backups/` (`--dry-run` avisa). Itens sem registro nesta máquina (instalados antes, ou clone novo) ganham cópia na primeira atualização
 - `init`/`sync` preservam skills, `CLAUDE.md`, regras do Cursor e `hooks.json` existentes
 - `init --force` preserva memória, regras, specs e configuração
 - `sync --watch` não entra em laço e encerra com Ctrl+C

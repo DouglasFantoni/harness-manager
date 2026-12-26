@@ -1,7 +1,8 @@
-import { access, mkdir, readFile, rm, symlink, writeFile } from 'fs/promises'
+import { access, mkdir, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { resolve } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { linkDir } from '../helpers/link-dir.js'
 import type { ProjectDetails, Registry, ToolConfig } from '../../src/types.js'
 
 const TMP = resolve(tmpdir(), `harness-adapters-test-${Date.now()}`)
@@ -350,7 +351,7 @@ describe('CursorAdapter', () => {
   it('não grava mirror dentro da fonte através de um link antigo', async () => {
     const { CursorAdapter } = await import('../../src/adapters/cursor.js')
     await mkdir(resolve(TMP, '.cursor'), { recursive: true })
-    await symlink('../.harness/skills', resolve(TMP, '.cursor/skills'), 'dir')
+    await linkDir('../.harness/skills', resolve(TMP, '.cursor/skills'))
     await new CursorAdapter(cursorConfig, project, registry).generate()
     expect(await fileExists(resolve(TMP, '.harness/skills/_harness'))).toBe(false)
   })

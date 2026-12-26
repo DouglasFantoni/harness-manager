@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'fs/promises'
 import type { FeedbackEntry, FeedbackOutcome } from '../types.js'
 import { feedbackPath } from './paths.js'
+import { safeWrite } from '../safe-write.js'
 
 const ENTRIES_HEADER = '# Entradas'
 const OUTCOMES: FeedbackOutcome[] = ['success', 'partial', 'failed']
@@ -106,7 +107,7 @@ export async function appendFeedbackEntry(entry: FeedbackEntry): Promise<void> {
   const trimmed = content.trimEnd()
   const block = formatFeedbackEntry(entry)
   const next = `${trimmed}\n${block}\n`
-  await writeFile(feedbackPath(), next, 'utf-8')
+  await safeWrite(feedbackPath(), next)
 }
 
 function defaultFeedbackTemplate(): string {

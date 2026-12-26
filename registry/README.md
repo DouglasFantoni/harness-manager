@@ -46,6 +46,8 @@ Esta seção nunca é sobrescrita pelo sync.
 <!-- HARNESS:CUSTOM:END -->
 ```
 
+Edições fora dessa seção são substituídas pelo conteúdo remoto; antes disso, `skill-sync` e `rule-sync` guardam uma cópia em `.harness/.state/backups/`.
+
 ## Desativando sync para uma skill
 
 Defina `sync: false` no Meta da skill:

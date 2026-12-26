@@ -20,7 +20,11 @@ const exists = (path: string) => access(path).then(() => true, () => false)
  * Só prefixa o que existe em `.harness/` e não existe na raiz: um caminho do
  * próprio projeto (`core/app.ts`) continua como está.
  */
-export async function qualifyHarnessPaths(text: string, projectRoot: string): Promise<string> {
+export async function qualifyHarnessPaths(
+  text: string,
+  projectRoot: string,
+  planned: (path: string) => boolean = () => false,
+): Promise<string> {
   // parte literal: até o primeiro placeholder ({feature}, <nome>, *, $X)
   const literalOf = (token: string) =>
     token.split(/[{<*$]/)[0].replace(/[.,;:}>]+$/, '').replace(/\/+$/, '')
@@ -29,7 +33,8 @@ export async function qualifyHarnessPaths(text: string, projectRoot: string): Pr
   for (const literal of new Set((text.match(PATH_RE) ?? []).map(literalOf))) {
     qualify.set(
       literal,
-      (await exists(resolve(projectRoot, '.harness', literal))) &&
+      (planned(resolve(projectRoot, '.harness', literal)) ||
+        (await exists(resolve(projectRoot, '.harness', literal)))) &&
         !(await exists(resolve(projectRoot, literal))),
     )
   }

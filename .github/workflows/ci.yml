@@ -8,8 +8,18 @@ on:
 
 jobs:
   ci:
-    name: Typecheck & Build
-    runs-on: ubuntu-latest
+    name: Typecheck & Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    # no Windows o bash é o Git Bash: os smoke tests são os mesmos nos dois
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Checkout
@@ -75,5 +85,8 @@ jobs:
         run: |
           npm pack
           npm install -g --prefix /tmp/kit ./kit-harness-*.tgz
-          /tmp/kit/bin/kit-harness --help > /dev/null
-          /tmp/kit/bin/harness --help > /dev/null
+          # no Windows o npm põe os binários na raiz do prefix, sem bin/
+          bin=/tmp/kit/bin
+          if [ "$RUNNER_OS" = Windows ]; then bin=/tmp/kit; fi
+          "$bin/kit-harness" --help > /dev/null
+          "$bin/harness" --help > /dev/null

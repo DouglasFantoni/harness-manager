@@ -1,5 +1,6 @@
 import { readFile, writeFile, readdir } from 'fs/promises'
 import { resolve } from 'path'
+import { escapesProject, safeWrite, type OutputWriter } from './safe-write.js'
 
 function harnessRoot() { return resolve(process.cwd(), '.harness') }
 
@@ -36,7 +37,7 @@ export interface MinifyResult {
  * - Padrões
  * - Protocolo de execução (se existir)
  */
-export async function generateSkillMinFiles(dryRun = false): Promise<MinifyResult[]> {
+export async function generateSkillMinFiles(dryRun = false, writer?: OutputWriter): Promise<MinifyResult[]> {
   const skillsDir = resolve(harnessRoot(), 'skills')
   const results: MinifyResult[] = []
 
@@ -68,9 +69,13 @@ export async function generateSkillMinFiles(dryRun = false): Promise<MinifyResul
     const existing = await readFile(minPath, 'utf-8').catch(() => null)
     const changed = existing !== minified
 
-    if (changed && !dryRun) {
-      await writeFile(minPath, minified, 'utf-8')
+    if (await escapesProject(minPath) || await escapesProject(skillMdPath)) {
+      console.warn(`⚠️  skills/${skillName}: link para fora do projeto — SKILL.min.md não gerado`)
+      continue
     }
+
+    if (dryRun) writer?.plan(minPath, minified)
+    else if (changed) await safeWrite(minPath, minified)
 
     results.push({ path: minPath, tokensBefore, tokensAfter, changed })
   }

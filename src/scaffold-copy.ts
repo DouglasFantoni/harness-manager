@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from 'fs/promises'
 import { dirname, join, resolve } from 'path'
 import { hashContent, OutputWriter, toPosix } from './safe-write.js'
+import { safeWrite } from './safe-write.js'
 
 /** O que o projeto acumula: `init --force` nunca troca o que já existe aqui. */
 const PRESERVE = ['core/', 'memory/', 'evolution/', 'specs/', 'harness.config.json', 'project-details.json']
@@ -96,8 +97,7 @@ export async function copyScaffold(
     } else {
       result.created.push(rel)
     }
-    await mkdir(dirname(dest), { recursive: true })
-    await writeFile(dest, content)
+    await safeWrite(dest, content, { root: resolve(harnessDir, '..') })
     if (rel.endsWith('_index.md')) await writer.adopt(dest)
   }
 

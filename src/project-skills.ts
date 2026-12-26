@@ -1,5 +1,5 @@
 import { lstat, readdir, readFile } from 'fs/promises'
-import matter from 'gray-matter'
+import { matter } from './frontmatter.js'
 import { join, resolve } from 'path'
 import { isInside, OutputWriter, toPosix } from './safe-write.js'
 

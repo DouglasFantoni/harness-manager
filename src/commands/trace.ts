@@ -2,6 +2,8 @@ import { readFile, writeFile, unlink, readdir, mkdir, access } from 'fs/promises
 import { runAnalyze } from './trace-analyzer.js'
 import { resolve } from 'path'
 import { createInterface } from 'readline'
+import { safeWrite } from '../safe-write.js'
+import { assertKnownFlags } from '../cli-args.js'
 
 function harnessDir()  { return resolve(process.cwd(), '.harness') }
 function tracesDir()   { return resolve(harnessDir(), 'evolution/traces') }
@@ -11,6 +13,8 @@ function recordingFlag() { return resolve(tracesDir(), '.recording') }
 
 export async function runTrace(args: string[]): Promise<void> {
   const sub = args[0]
+  const rest = sub === '--show' ? args.slice(2) : args.slice(1)
+  assertKnownFlags(rest, sub === '--analyze' ? ['--dry-run'] : [])
 
   switch (sub) {
     case '--record':  return recordStart()
@@ -39,7 +43,7 @@ async function recordStart(): Promise<void> {
     return
   }
 
-  await writeFile(recordingFlag(), new Date().toISOString(), 'utf-8')
+  await safeWrite(recordingFlag(), new Date().toISOString())
   console.log('● Gravação de traces ativada.\n')
   console.log('  O post-task.md vai instruir a IA a salvar um trace')
   console.log('  ao final de cada task concluída.\n')

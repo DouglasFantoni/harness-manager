@@ -1,8 +1,9 @@
 import { readFile, writeFile, readdir, access } from 'fs/promises'
-import matter from 'gray-matter'
+import { matter } from './frontmatter.js'
 import { resolve } from 'path'
 import { findMetaFence } from './remote-meta.js'
 import type { SkillMeta, CommandMeta, HookMeta } from './types.js'
+import { safeWrite } from './safe-write.js'
 
 function harnessRoot() { return resolve(process.cwd(), '.harness') }
 
@@ -66,7 +67,7 @@ async function discoverSkills(current: SkillMeta[], dryRun: boolean): Promise<Sk
     const jsonPath = resolve(harnessRoot(), 'skills/index.json')
     const existing = await readJsonFile<{ skills: SkillMeta[] }>(jsonPath, { skills: [...current] })
     existing.skills.push(...newSkills)
-    await writeFile(jsonPath, JSON.stringify(existing, null, 2) + '\n', 'utf-8')
+    await safeWrite(jsonPath, JSON.stringify(existing, null, 2) + '\n')
   }
 
   return newSkills
@@ -112,7 +113,7 @@ async function discoverHooks(current: HookMeta[], dryRun: boolean): Promise<Hook
     const jsonPath = resolve(harnessRoot(), 'hooks/index.json')
     const existing = await readJsonFile<{ hooks: HookMeta[] }>(jsonPath, { hooks: [...current] })
     existing.hooks.push(...newHooks)
-    await writeFile(jsonPath, JSON.stringify(existing, null, 2) + '\n', 'utf-8')
+    await safeWrite(jsonPath, JSON.stringify(existing, null, 2) + '\n')
   }
 
   return newHooks
@@ -124,7 +125,7 @@ async function discoverHooks(current: HookMeta[], dryRun: boolean): Promise<Hook
 function extractSkillMeta(content: string, name: string): SkillMeta {
   let description: string | undefined
   try {
-    const value = matter(content, {}).data.description
+    const value = matter(content).data.description
     if (typeof value === 'string') description = value
   } catch {
     // frontmatter inválido: segue sem descrição

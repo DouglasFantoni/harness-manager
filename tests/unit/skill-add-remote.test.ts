@@ -34,7 +34,7 @@ describe('runSkillAdd (remote registry)', () => {
           scopes: {
             acme: {
               skills_base_url: 'https://private.test/acme/skills',
-              token_env: 'ACME_TOKEN',
+              token_env: 'HARNESS_ACME_TOKEN',
             },
           },
         },
@@ -42,7 +42,7 @@ describe('runSkillAdd (remote registry)', () => {
     )
     vi.spyOn(process, 'cwd').mockReturnValue(TMP)
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      if (url.includes('private.test') && !process.env.ACME_TOKEN) {
+      if (url.includes('private.test') && !process.env.HARNESS_ACME_TOKEN) {
         return { ok: false, status: 403, text: async () => '' }
       }
       return { ok: true, status: 200, text: async () => SKILL_BODY }
@@ -68,7 +68,7 @@ describe('runSkillAdd (remote registry)', () => {
   })
 
   it('installs scoped skill under scope-name directory', async () => {
-    process.env.ACME_TOKEN = 'secret'
+    process.env.HARNESS_ACME_TOKEN = 'secret'
     const { runSkillAdd } = await import('../../src/commands/skill-sync.js')
     await runSkillAdd(['@acme/payroll'])
 
@@ -78,6 +78,6 @@ describe('runSkillAdd (remote registry)', () => {
     )
     expect(installed).toContain('https://private.test/acme/skills/payroll/SKILL.md')
     expect(installed).toContain('registry_ref: "@acme/payroll"')
-    delete process.env.ACME_TOKEN
+    delete process.env.HARNESS_ACME_TOKEN
   })
 })

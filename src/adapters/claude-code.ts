@@ -1,7 +1,7 @@
 import { readFile } from 'fs/promises'
 import { resolve } from 'path'
 import { glossaryPointer } from '../content-status.js'
-import matter from 'gray-matter'
+import { matter } from '../frontmatter.js'
 import { resolvePlaceholders } from '../resolver.js'
 import { loadAllRules } from '../harness-utils.js'
 import { OutputWriter, withWriter } from '../safe-write.js'
@@ -42,9 +42,9 @@ export class ClaudeCodeAdapter {
 
     sections.push(this.buildHeader())
     sections.push(`## Regras Globais\n\n${await loadAllRules(harnessRoot())}`)
-    sections.push(await this.loadSection('core/context.md', '## Contexto do Projeto'))
+    sections.push(await this.loadSection('core/context.md', '## Contexto do Projeto', out))
     sections.push(await glossaryPointer(getRoot()))
-    sections.push(await this.buildSkillsIndex())
+    sections.push(await this.buildSkillsIndex(out))
     sections.push(await this.loadSection('hooks/pre-task.md', '## Pre-Task Hook'))
     sections.push(await this.loadSection('hooks/on-error.md', '## On-Error Hook'))
     sections.push([
@@ -52,7 +52,7 @@ export class ClaudeCodeAdapter {
       'Consulte `.harness/hooks/` para: `post-task`, `on-ambiguity`, `on-skill-load`, `on-command`',
     ].join('\n'))
     sections.push(this.buildCommands(commands, slashCommands))
-    sections.push(await this.buildSkillsLazyIndex())
+    sections.push(await this.buildSkillsLazyIndex(out))
 
     const content = sections.filter(Boolean).join('\n\n---\n\n')
     const resolved = resolvePlaceholders(content, this.project, { missing: 'label' })
@@ -87,8 +87,8 @@ Antes de qualquer task, siga \`.harness/hooks/pre-task.md\`.
 Skills disponíveis em \`.harness/skills/_index.md\`.`
   }
 
-  private async buildSkillsIndex(): Promise<string> {
-    const content = await readFile(resolve(harnessRoot(), 'skills/_index.md'), 'utf-8').catch(() => '')
+  private async buildSkillsIndex(out: OutputWriter): Promise<string> {
+    const content = (await out.read(resolve(harnessRoot(), 'skills/_index.md'))) ?? ''
     return `## Skills\n\n${content}\n\n> Para detalhes de uma skill: \`.harness/skills/{domain}/SKILL.md\``
   }
 
@@ -101,7 +101,7 @@ Skills disponíveis em \`.harness/skills/_index.md\`.`
     return `## Comandos\n\n${lines.join('\n')}`
   }
 
-  private async buildSkillsLazyIndex(): Promise<string> {
+  private async buildSkillsLazyIndex(out: OutputWriter): Promise<string> {
     if (!this.registry.skillGlobs.length) return ''
 
     const lines = [
@@ -118,9 +118,7 @@ Skills disponíveis em \`.harness/skills/_index.md\`.`
       const fullPath = `skills/${mapping.skill}/SKILL.md`
 
       // Prefere versão minificada se existir
-      const hasMin = await readFile(
-        resolve(harnessRoot(), minPath), 'utf-8'
-      ).then(() => true).catch(() => false)
+      const hasMin = (await out.read(resolve(harnessRoot(), minPath))) !== null
 
       const skillFile = hasMin ? minPath : fullPath
 
@@ -133,8 +131,9 @@ Skills disponíveis em \`.harness/skills/_index.md\`.`
     return lines.join('\n')
   }
 
-  private async loadSection(relativePath: string, title: string): Promise<string> {
-    const raw = await readFile(resolve(harnessRoot(), relativePath), 'utf-8').catch(() => null)
+  private async loadSection(relativePath: string, title: string, out?: OutputWriter): Promise<string> {
+    const path = resolve(harnessRoot(), relativePath)
+    const raw = out ? await out.read(path) : await readFile(path, 'utf-8').catch(() => null)
     if (!raw) return ''
     const { content } = matter(raw)
     return `${title}\n\n${content.trim()}`

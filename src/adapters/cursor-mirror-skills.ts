@@ -1,11 +1,12 @@
 import { readdir, readFile, stat } from 'fs/promises'
-import matter from 'gray-matter'
+import { matter } from '../frontmatter.js'
 import { relative, resolve } from 'path'
 import { DEFAULT_AGENT_SKILLS_MIRROR_ROOT } from '../config.js'
 import { resolvePlaceholders } from '../resolver.js'
 import { OutputWriter, withWriter } from '../safe-write.js'
 import type { ProjectDetails } from '../types.js'
 import { mirrorRootProblem } from './mirror-guard.js'
+import { escapesProject } from '../safe-write.js'
 
 function yamlQuotedScalar(s: string): string {
   return JSON.stringify(s)
@@ -38,6 +39,10 @@ async function* walkFiles(dir: string): AsyncGenerator<string> {
   const entries = await readdir(dir, { withFileTypes: true })
   for (const e of entries) {
     const p = resolve(dir, e.name)
+    if (e.isSymbolicLink() && await escapesProject(p)) {
+      console.warn(`⚠️  ${p}: link para fora do projeto — não copiado`)
+      continue
+    }
     if (e.isDirectory()) yield* walkFiles(p)
     else yield p
   }
@@ -104,6 +109,7 @@ export async function mirrorHarnessAgentSkills(opts: {
         continue
       }
 
+      if (await escapesProject(skillMdPath, projectRoot)) continue
       const raw = await readFile(skillMdPath, 'utf-8')
       const description = extractQuandoUsarParagraph(raw) ?? `Harness skill: ${domain}`
       const destSkill = resolve(mirrorBase, 'skills', domain, 'SKILL.md')
