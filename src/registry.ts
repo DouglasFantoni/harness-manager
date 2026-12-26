@@ -11,7 +11,11 @@ export async function loadRegistry(): Promise<Registry> {
     loadHooks(),
   ])
 
-  const skillGlobs: SkillGlobMapping[] = skills
+  return { commands, skills, hooks, skillGlobs: buildSkillGlobs(skills) }
+}
+
+export function buildSkillGlobs(skills: SkillMeta[]): SkillGlobMapping[] {
+  return skills
     .filter(s => s.globs?.length)
     .flatMap(s => s.globs.map(glob => ({
       glob,
@@ -20,8 +24,6 @@ export async function loadRegistry(): Promise<Registry> {
         ? `Carrega skill "${s.name}" — ${s.description}`
         : `Carrega skill "${s.name}" (${s.domain})`,
     })))
-
-  return { commands, skills, hooks, skillGlobs }
 }
 
 function parseJson<T>(raw: string, path: string): T {

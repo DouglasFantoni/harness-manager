@@ -47,12 +47,31 @@ function whenAny(paths: string[], finding: Omit<Finding, 'paths'>): Finding[] {
 
 // ─── Pacote de terceiro ──────────────────────────────────────────────────────
 
+/** Pastas do campo `workspaces` (lista ou `{ packages }`; só o curinga `pasta/*`). */
+async function packageWorkspaces(root: string): Promise<string[]> {
+  const pkg = await readFile(resolve(root, 'package.json'), 'utf-8').then(JSON.parse).catch(() => null)
+  const field = pkg?.workspaces?.packages ?? pkg?.workspaces
+  const dirs: string[] = []
+  for (const pattern of Array.isArray(field) ? field : []) {
+    if (typeof pattern !== 'string' || pattern.startsWith('!')) continue
+    const parent = pattern.replace(/\/\*{1,2}$/, '')
+    if (parent === pattern) dirs.push(pattern)
+    else for (const e of await list(resolve(root, parent))) if (e.isDirectory()) dirs.push(`${parent}/${e.name}`)
+  }
+  return dirs
+}
+
 export async function checkDependencies(root: string, workspaces: string[] = []): Promise<Finding[]> {
   const declared: string[] = []
   const installed: string[] = []
   const commands: string[] = []
 
-  for (const dir of new Set(['.', ...workspaces].map(d => relative(root, resolve(root, d))))) {
+  const all = ['.', ...workspaces, ...(await packageWorkspaces(root))]
+    .map(d => relative(root, resolve(root, d)))
+    .filter(d => isInside(root, resolve(root, d)))
+  const dirs = [...new Set(all)]
+
+  for (const dir of dirs) {
     const abs = resolve(root, dir)
     const at = (file: string) => toPosix(relative(root, resolve(abs, file)))
     const local = (await hasLocalHarness(abs)) || (await hasLocalHarness(root))
@@ -77,6 +96,18 @@ export async function checkDependencies(root: string, workspaces: string[] = [])
         commands.push(`.github/workflows/${e.name}:${i + 1}`)
       }
     })
+  }
+
+  for (const dir of dirs) {
+    for (const e of await list(resolve(root, dir))) {
+      if (!e.isFile() || !/^Dockerfile(\..+)?$|\.Dockerfile$/.test(e.name)) continue
+      const text = (await read(resolve(root, dir, e.name))) ?? ''
+      text.split('\n').forEach((line, i) => {
+        if (!line.trim().startsWith('#') && runsThirdPartyHarness(line, local)) {
+          commands.push(`${toPosix(relative(root, resolve(root, dir, e.name)))}:${i + 1}`)
+        }
+      })
+    }
   }
 
   return [
@@ -105,13 +136,19 @@ export async function checkDependencies(root: string, workspaces: string[] = [])
 
 export async function checkJsonFiles(root: string): Promise<Finding[]> {
   const isObject = (v: unknown) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
-  const hasList = (key: string) => (v: any) => isObject(v) && Array.isArray(v[key])
+  const hasList = (key: string, ...fields: string[]) => (v: any) => isObject(v) && Array.isArray(v[key]) &&
+    v[key].every((item: any) => isObject(item) && fields.every(f => typeof item[f] === 'string'))
+  const isConfig = (v: any) => isObject(v) && isObject(v.tools) &&
+    Object.values(v.tools).every(isObject) &&
+    (v.context_strategy?.always_load === undefined ||
+      (Array.isArray(v.context_strategy.always_load) &&
+        v.context_strategy.always_load.every((p: unknown) => typeof p === 'string')))
   const files = [
-    { path: '.harness/harness.config.json', required: true, valid: isObject },
+    { path: '.harness/harness.config.json', required: true, valid: isConfig },
     { path: '.harness/project-details.json', required: true, valid: isObject },
-    { path: '.harness/commands/index.json', required: false, valid: hasList('commands') },
-    { path: '.harness/skills/index.json', required: false, valid: hasList('skills') },
-    { path: '.harness/hooks/index.json', required: false, valid: hasList('hooks') },
+    { path: '.harness/commands/index.json', required: false, valid: hasList('commands', 'name', 'file') },
+    { path: '.harness/skills/index.json', required: false, valid: hasList('skills', 'name') },
+    { path: '.harness/hooks/index.json', required: false, valid: hasList('hooks', 'file') },
   ]
 
   const problem = async (path: string, required: boolean, valid: (v: unknown) => boolean) => {
@@ -287,12 +324,26 @@ export async function checkContextImport(root: string, config: HarnessConfig): P
   if (['CLAUDE.md', 'CLAUDE.local.md'].includes(basename(file))) return []
   if (isInside(resolve(root, '.claude/rules'), file)) return []
 
-  for (const candidate of ['CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md']) {
-    const path = resolve(root, candidate)
-    const text = await read(path)
-    // o import é relativo ao arquivo que o contém
-    const imports = (text ?? '').matchAll(/(?:^|\s)@([^\s`]+)/g)
-    for (const [, target] of imports) if (resolve(dirname(path), target) === file) return []
+  // um import pode trazer outros; o Claude Code segue até 5 níveis
+  const seen = new Set<string>()
+  let queue = ['CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md'].map(c => resolve(root, c))
+  for (let depth = 0; depth < 5 && queue.length; depth++) {
+    const next: string[] = []
+    for (const path of queue) {
+      if (seen.has(path) || !isInside(root, path)) continue
+      seen.add(path)
+      // import dentro de código não é seguido
+      const text = ((await read(path)) ?? '')
+        .replace(/^ {0,3}(```|~~~)[\s\S]*?(^ {0,3}\1|(?![\s\S]))/gm, '')
+        .replace(/`[^`\n]*`/g, '')
+      for (const [, target] of text.matchAll(/(?:^|\s)@([^\s`]+)/g)) {
+        // o import é relativo ao arquivo que o contém
+        const imported = resolve(dirname(path), target)
+        if (imported === file) return []
+        next.push(imported)
+      }
+    }
+    queue = next
   }
   return [{
     id: 'context-not-imported',
@@ -376,6 +427,7 @@ export async function checkSyncPlan(
     ...pending.filter(r => !r.backup).map(r => r.path),
     ...plan.links.filter(l => ['created', 'updated', 'removed'].includes(l.action)).map(l => l.target),
     ...staleMin,
+    ...(plan.gitignoreOutdated ? [resolve(root, '.gitignore')] : []),
   ]
 
   return [

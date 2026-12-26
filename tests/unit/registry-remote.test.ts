@@ -105,7 +105,7 @@ describe('token preso ao destino', () => {
     skills_base_url: 'https://reg.example.com/base',
     rules_base_url: 'https://reg.example.com/rules',
     scopes: {
-      acme: { skills_base_url: 'https://acme.example.com/s', token_env: 'ACME_T' },
+      acme: { skills_base_url: 'https://acme.example.com/s', token_env: 'HARNESS_ACME_T' },
     },
   })
   const token = (url: string, scope?: string) => resolveAuthToken(url, { config, scope })
@@ -113,7 +113,7 @@ describe('token preso ao destino', () => {
   beforeEach(() => {
     vi.stubEnv('GITHUB_TOKEN', 'gh')
     vi.stubEnv('HARNESS_REGISTRY_TOKEN', 'reg')
-    vi.stubEnv('ACME_T', 'acme')
+    vi.stubEnv('HARNESS_ACME_T', 'acme')
     vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
   afterEach(() => {

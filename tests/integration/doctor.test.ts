@@ -1,8 +1,9 @@
-import { cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, writeFile } from 'fs/promises'
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { linkDir } from '../helpers/link-dir.js'
 import { formatDoctorReport, runDoctor } from '../../src/commands/doctor.js'
 import { diagnose } from '../../src/doctor/index.js'
 import { runSync } from '../../src/sync.js'
@@ -250,7 +251,8 @@ describe('doctor: arquivos gerados', () => {
   it('arquivo e skill da pessoa com o mesmo nome são avisos', async () => {
     await rm(at('.harness/.state'), { recursive: true })
     await put('.cursor/rules/cmd-review.mdc', 'minha regra')
-    await rm(at('.claude/skills/spec-reader'))
+    // link no Linux/macOS, cópia (pasta) no Windows
+    await rm(at('.claude/skills/spec-reader'), { recursive: true })
     await put('.claude/skills/spec-reader/SKILL.md', 'minha')
     expect((await find('file-conflict'))?.paths).toHaveLength(1)
     const skill = await find('skill-conflict')
@@ -288,7 +290,7 @@ describe('doctor: arquivos gerados', () => {
     const outside = await mkdtemp(join(tmpdir(), 'harness-outside-'))
     try {
       await rm(at('.github'), { recursive: true, force: true })
-      await symlink(outside, at('.github'), 'dir')
+      await linkDir(outside, at('.github'))
       const blocked = await find('sync-blocked')
       expect(blocked?.severity).toBe('error')
       expect(blocked?.paths).toEqual(['.github/skills: o caminho leva para fora do projeto'])
@@ -323,9 +325,9 @@ describe('doctor: instalações antigas', () => {
 
   it('link da pasta inteira é só informação; link quebrado é aviso', async () => {
     await mkdir(at('.claude'))
-    await symlink('../.harness/skills', at('.claude/skills'), 'dir')
+    await linkDir('../.harness/skills', at('.claude/skills'))
     await mkdir(at('.github/skills'), { recursive: true })
-    await symlink('../../nada', at('.github/skills/outra'), 'dir')
+    await linkDir('../../nada', at('.github/skills/outra'))
     expect(await find('legacy-folder-link')).toMatchObject({ severity: 'info', paths: ['.claude/skills'] })
     expect(await find('broken-link')).toMatchObject({ severity: 'warning', paths: ['.github/skills/outra'] })
   })
@@ -333,7 +335,7 @@ describe('doctor: instalações antigas', () => {
   it('mirror que cairia dentro da fonte por link antigo é erro', async () => {
     await configure(c => { delete c.skills })
     await mkdir(at('.cursor'))
-    await symlink('../.harness/skills', at('.cursor/skills'), 'dir')
+    await linkDir('../.harness/skills', at('.cursor/skills'))
     expect((await find('sync-blocked'))?.paths?.[0]).toContain('.harness/')
   })
 
@@ -378,5 +380,66 @@ describe('doctor: saída', () => {
     })
     expect(text).toContain('... e mais 4')
     expect(text).not.toContain('arquivo-9')
+  })
+})
+
+describe('doctor: entradas difíceis', () => {
+  it('config malformada vira achado, sem derrubar o relatório', async () => {
+    await put('.harness/commands/index.json', '{"commands":[null]}')
+    await configure(c => { c.context_strategy.always_load = 'core/rules.md' })
+    expect((await find('invalid-json'))?.paths).toEqual([
+      '.harness/commands/index.json: formato inesperado',
+      '.harness/harness.config.json: formato inesperado',
+    ])
+  })
+
+  it('segue @import aninhado e ignora o que está em código', async () => {
+    await configure(c => { c.tools['claude-code'].context_file = 'docs/ai.md' })
+    await sync()
+    await put('CLAUDE.md', 'veja `@docs/ai.md`\n\n```\n@docs/ai.md\n```\n')
+    expect(await find('context-not-imported')).toBeDefined()
+    await put('CLAUDE.md', '@AGENTS.md\n')
+    await put('AGENTS.md', '@docs/ai.md\n')
+    expect(await find('context-not-imported')).toBeUndefined()
+    await rm(at('CLAUDE.md'))
+    await put('.claude/CLAUDE.md', '@../docs/ai.md\n')
+    expect(await find('context-not-imported')).toBeUndefined()
+  })
+
+  it('.claude/rules não precisa de import', async () => {
+    await configure(c => { c.tools['claude-code'].context_file = '.claude/rules/harness.md' })
+    await sync()
+    expect(await find('context-not-imported')).toBeUndefined()
+  })
+
+  it('workspaces do package.json e Dockerfile; echo não conta', async () => {
+    await put('package.json', '{"workspaces":["apps/*"],"scripts":{"x":"echo \\"nao rode npx harness aqui\\""}}')
+    await put('apps/api/package.json', '{"scripts":{"a":"npm x harness sync","b":"npx \\"harness\\" sync"}}')
+    await put('apps/api/Dockerfile', '# npx harness\nRUN bun x harness sync\n')
+    expect((await find('third-party-npx'))?.paths).toEqual([
+      'apps/api/Dockerfile:2', 'apps/api/package.json: script "a"', 'apps/api/package.json: script "b"',
+    ])
+  })
+
+  it('conhecimento preenchido não gera aviso', async () => {
+    await put('.harness/core/glossary.md', '# Glossário\n\n---\n\n## Pedido\nCompra confirmada\n')
+    await put('.harness/memory/mistakes.md', '# Erros\n\n---\n\n## 2026-01-01 — build\nrodar antes\n')
+    expect(await find('empty-knowledge')).toBeUndefined()
+  })
+
+  it('bloco do .gitignore incompleto é desatualização', async () => {
+    await put('.gitignore', '# >>> AI Harness (gerado; não edite este bloco)\n.harness/.state/\n# <<< AI Harness\n')
+    expect((await find('outdated'))?.paths).toContain('.gitignore')
+    await sync()
+    expect(await find('outdated')).toBeUndefined()
+  })
+
+  it('clone sem os ignorados não acusa gerado sem registro', async () => {
+    await sync()
+    for (const p of ['.harness/.state', '.harness/skills/_index.md', '.harness/commands/_index.md', '.harness/hooks/_index.md']) {
+      await rm(at(p), { recursive: true, force: true })
+    }
+    for (const e of (await readdir(at('.harness/skills'))).filter(n => !n.includes('.'))) await rm(at('.harness/skills', e, 'SKILL.min.md'), { force: true })
+    expect(await find('unrecorded-generated')).toBeUndefined()
   })
 })

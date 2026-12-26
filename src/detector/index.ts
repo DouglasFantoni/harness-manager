@@ -1,5 +1,6 @@
 import { readFile, access, readdir } from 'fs/promises'
 import { resolve, join, basename } from 'path'
+import { toPosix } from '../safe-write.js'
 import type { ProjectDetails } from '../types.js'
 
 // getRoot() é resolvido em runtime para permitir mocking em testes
@@ -151,7 +152,7 @@ async function detectStructure(
     const children = await readdirSafe(dir)
 
     for (const child of children) {
-      const fullPath = join(glob, child)
+      const fullPath = toPosix(join(glob, child))
       if (!(await fileExists(join(fullPath, 'package.json')))) continue
       if (isAppDir(glob)) apps.push(fullPath)
       else packages.push(fullPath)
@@ -225,7 +226,7 @@ async function detectEntryPoints(structure: ProjectDetails['structure']): Promis
   for (const dir of dirs) {
     for (const candidate of candidates) {
       if (await fileExists(join(dir, candidate))) {
-        found.push(join(dir, candidate))
+        found.push(toPosix(join(dir, candidate)))
       }
     }
   }

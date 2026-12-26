@@ -1,5 +1,5 @@
 import { readdir, readFile } from 'fs/promises'
-import matter from 'gray-matter'
+import { matter } from '../frontmatter.js'
 import { resolve } from 'path'
 import { resolvePlaceholders } from '../resolver.js'
 import { OutputWriter, withWriter } from '../safe-write.js'

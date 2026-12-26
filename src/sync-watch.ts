@@ -1,4 +1,4 @@
-import { watch, type FSWatcher } from 'fs'
+import { statSync, watch, type FSWatcher } from 'fs'
 import { resolve } from 'path'
 import { runSync } from './sync.js'
 import type { SyncFlags } from './types.js'
@@ -20,6 +20,20 @@ export function isIgnoredByWatch(filename: string | null): boolean {
   if (!filename) return false
   const normalized = filename.replace(/\\/g, '/')
   return GENERATED.some(re => re.test(normalized))
+}
+
+/**
+ * No Windows, gravar um arquivo também emite "change" para as pastas acima
+ * dele, o que faria o sync disparar a si mesmo. Criar, renomear ou apagar
+ * pasta chega como "rename" e continua valendo.
+ */
+function isDirectoryChange(event: string, path: string): boolean {
+  if (event !== 'change') return false
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
 }
 
 export interface WatchOptions {
@@ -64,16 +78,24 @@ export async function runSyncWatch(flags: SyncFlags, opts: WatchOptions = {}): P
   console.log(`👁️  Watching ${harnessDir}`)
   console.log('   Ctrl+C to stop\n')
 
-  trigger('Initial sync')
-
+  // observa antes do sync inicial: nenhuma edição feita durante ele se perde
   let watcher: FSWatcher
+  let watchError: unknown
   try {
-    watcher = watch(harnessDir, { recursive: true }, (_event, filename) => {
+    watcher = watch(harnessDir, { recursive: true }, (event, filename) => {
       if (isIgnoredByWatch(filename)) return
+      if (filename && isDirectoryChange(event, resolve(harnessDir, filename))) return
       clearTimeout(debounce)
       debounce = setTimeout(() => trigger(`Change detected: ${filename ?? '.harness'}`), DEBOUNCE_MS)
     })
   } catch (err) {
+    watchError = err
+  }
+
+  trigger('Initial sync')
+
+  if (watchError) {
+    const err = watchError
     await running
     if ((err as NodeJS.ErrnoException).code === 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM') {
       throw new Error('sync --watch precisa de Node 20 ou superior nesta plataforma')
@@ -92,12 +114,12 @@ export async function runSyncWatch(flags: SyncFlags, opts: WatchOptions = {}): P
     process.once('SIGINT', finish)
     process.once('SIGTERM', finish)
     opts.signal?.addEventListener('abort', finish)
-    watcher.on('error', fail)
+    watcher!.on('error', fail)
     if (opts.signal?.aborted) finish()
   }).finally(async () => {
     stopped = true
     clearTimeout(debounce)
-    watcher.close()
+    watcher!.close()
     await running
   })
 }
