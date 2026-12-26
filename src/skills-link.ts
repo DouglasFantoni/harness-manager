@@ -116,6 +116,7 @@ export async function linkSkills(opts: {
   }
   const skills = await listSkills(sourceAbs)
   const realSource = await resolveReal(sourceAbs)
+  const realRoot = await resolveReal(projectRoot)
 
   return withWriter(projectRoot, dryRun, opts.writer, async out => {
     const results: SkillsLinkResult[] = []
@@ -146,8 +147,14 @@ export async function linkSkills(opts: {
       add(targetAbs, 'conflict', { reason: 'é um arquivo, não uma pasta' })
       return
     }
-    if (isInside(realSource, await resolveReal(targetAbs))) {
+    const realTarget = await resolveReal(targetAbs)
+    if (isInside(realSource, realTarget)) {
       add(targetAbs, 'conflict', { reason: 'o caminho leva para dentro da fonte das skills' })
+      return
+    }
+    // ex.: `.cursor` é um link para fora — os links por skill seriam criados lá
+    if (!isInside(realRoot, realTarget)) {
+      add(targetAbs, 'conflict', { reason: 'o caminho leva para fora do projeto' })
       return
     }
     if (!st && !dryRun) await mkdir(targetAbs, { recursive: true })

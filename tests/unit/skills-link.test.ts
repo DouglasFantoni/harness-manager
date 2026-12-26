@@ -84,6 +84,24 @@ describe.each<LinkStrategy>(['symlink', 'copy'])('linkSkills (%s)', strategy => 
     expect(await read('dst/minha/SKILL.md')).toBe('minha\n')
   })
 
+  it('não cria nada fora do projeto através de uma pasta que é link', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'harness-out-'))
+    try {
+      await symlink(outside, at('.tool'), 'dir')
+      const results = await linkSkills({
+        projectRoot: root, source: 'src', targets: ['.tool/skills', '../fora'], dryRun: false, strategy,
+      })
+      expect(results.map(r => [r.action, r.reason])).toEqual([
+        ['conflict', 'o caminho leva para fora do projeto'],
+        ['conflict', 'o caminho leva para fora do projeto'],
+      ])
+      expect(await readdir(outside)).toEqual([])
+      expect(await exists('../fora')).toBe(false)
+    } finally {
+      await rm(outside, { recursive: true, force: true })
+    }
+  })
+
   it('recusa destino sobreposto à fonte', async () => {
     await expect(
       linkSkills({ projectRoot: root, source: 'src', targets: ['src/a'], dryRun: false, strategy }),
