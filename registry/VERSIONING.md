@@ -37,7 +37,7 @@ Configure scopes in `.harness/harness.config.json`:
     "myorg": {
       "skills_base_url": "https://raw.githubusercontent.com/myorg/harness-registry/main/skills",
       "rules_base_url": "https://raw.githubusercontent.com/myorg/harness-registry/main/rules",
-      "token_env": "MYORG_GITHUB_TOKEN"
+      "token_env": "HARNESS_MYORG_TOKEN"
     }
   }
 }
@@ -46,3 +46,5 @@ Configure scopes in `.harness/harness.config.json`:
 Install: `harness skill-add @myorg/payroll`
 
 For private GitHub repos, set `GITHUB_TOKEN` or the scope-specific `token_env` before add/sync.
+`token_env` must start with `HARNESS_` or be listed in `HARNESS_ALLOWED_TOKEN_ENVS` (comma-separated, set in your
+environment); any other name is ignored with a warning. If you used e.g. `MYORG_GITHUB_TOKEN` before, rename it or list it there.

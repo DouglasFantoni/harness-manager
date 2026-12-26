@@ -46,7 +46,7 @@ export class CopilotAdapter {
     sections.push(this.buildHeader(mirrorRootRel))
     sections.push(`## Regras Globais\n\n${await loadAllRules(harnessRoot())}`)
     sections.push(await this.loadGlossary())
-    sections.push(await this.loadSection('core/context.md', '## Contexto do Projeto'))
+    sections.push(await this.loadSection('core/context.md', '## Contexto do Projeto', writer))
     sections.push(buildCopilotHooksIndex(mirrorRootRel, this.registry.hooks))
     sections.push(buildCopilotSkillsIndex(mirrorRootRel, this.registry.skills))
     sections.push(await this.buildCommandsSummary())
@@ -119,8 +119,8 @@ Antes de qualquer task, leia \`${mirrorRootRel}/hooks/pre-task.md\`.`
     return lines.join('\n')
   }
 
-  private async loadSection(relativePath: string, title: string): Promise<string> {
-    const raw = await readFile(resolve(harnessRoot(), relativePath), 'utf-8').catch(() => null)
+  private async loadSection(relativePath: string, title: string, out: OutputWriter): Promise<string> {
+    const raw = await out.read(resolve(harnessRoot(), relativePath))
     if (!raw) return ''
     const { content } = matter(raw)
     const trimmed = content.trim()

@@ -13,7 +13,7 @@ import {
   runsThirdPartyHarness,
 } from '../package-check.js'
 import { loadRegistry } from '../registry.js'
-import { mergeRegistryDefaults } from '../registry-remote.js'
+import { isAllowedTokenEnv, mergeRegistryDefaults } from '../registry-remote.js'
 import { extractMeta } from '../remote-meta.js'
 import { EDITED_KEPT, isInside, NOT_OURS, resolveReal, STATE_DIR, toPosix } from '../safe-write.js'
 import { DEFAULT_SKILL_FOLDERS } from '../project-skills.js'
@@ -221,10 +221,12 @@ export async function checkRegistryUrls(root: string, config: HarnessConfig): Pr
     ['registry.manifest_url', registry.manifest_url],
   ]
   const withoutToken: string[] = []
+  const ignoredToken: string[] = []
   for (const [scope, cfg] of Object.entries(registry.scopes ?? {})) {
     urls.push([`registry.scopes.${scope}.skills_base_url`, cfg.skills_base_url])
     urls.push([`registry.scopes.${scope}.rules_base_url`, cfg.rules_base_url])
-    if (cfg.token_env && !process.env[cfg.token_env]) withoutToken.push(`@${scope}: ${cfg.token_env}`)
+    if (cfg.token_env && !isAllowedTokenEnv(cfg.token_env)) ignoredToken.push(`@${scope}: ${cfg.token_env}`)
+    else if (cfg.token_env && !process.env[cfg.token_env]) withoutToken.push(`@${scope}: ${cfg.token_env}`)
   }
 
   // origem gravada no Meta de cada skill e rule pack instalado
@@ -266,6 +268,12 @@ export async function checkRegistryUrls(root: string, config: HarnessConfig): Pr
       severity: 'warning',
       message: 'Registry sem HTTPS: o conteúdo vira instrução para a IA e pode ser alterado no caminho',
       fix: 'Use https://; por HTTP nenhum token é enviado',
+    }),
+    ...whenAny(ignoredToken, {
+      id: 'registry-token-ignored',
+      severity: 'warning',
+      message: 'token_env com nome não permitido: o token não é enviado',
+      fix: 'Use um nome começado por HARNESS_ ou declare-o em HARNESS_ALLOWED_TOKEN_ENVS no seu ambiente',
     }),
     ...whenAny(withoutToken, {
       id: 'registry-token',

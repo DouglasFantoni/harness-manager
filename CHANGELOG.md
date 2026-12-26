@@ -11,11 +11,13 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 - Frontmatter `name`/`description` nas skills do scaffold e da registry (1.0.1). Opcional: skills sem ele continuam funcionando e nenhum `SKILL.md` existente é alterado pelo `sync`. O espelho do Cursor usa a `description` da skill e não repete o frontmatter
+- `doctor`: avisa quando um `token_env` é ignorado por causa do nome.
 - `doctor`: lê `workspaces` e Dockerfiles, reconhece `npm x`/`bun x`, segue `@import` aninhado, não quebra com config malformada e não duplica `sync-blocked`.
 - `harness doctor`: diagnóstico somente leitura da instalação, com como resolver cada achado; sai com 1 em erro (`--strict` inclui avisos; `--json` para máquinas)
 
 ### Segurança
 - Segurança: frontmatter `---js` não é mais executado; links (inclusive pendentes) não levam gravações nem cópias para fora do projeto; `token_env` só aceita nomes `HARNESS_*` ou liberados em `HARNESS_ALLOWED_TOKEN_ENVS`; resposta vazia ou em HTML da registry é recusada.
+- Segurança: `..` depois de link, `.harness/.state/` com links e skills que são link para fora (espelho do Copilot e `.mdc` do Cursor) também são barrados; o dry-run do Copilot passa a refletir o que o sync gravaria.
 - `sync --dry-run` simula o mesmo conteúdo do `sync`; skill nova com `globs` já carrega no primeiro `sync`; `skill-sync`, `rule-sync`, `metrics`, `memory` e `trace` recusam flag desconhecida.
 - `GITHUB_TOKEN` e tokens de registry só vão para o destino certo, por HTTPS
 - `init` não adiciona mais dependência ao `package.json` (o nome no npm é de terceiro); aviso para quem já a tem

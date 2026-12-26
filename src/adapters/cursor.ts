@@ -7,7 +7,7 @@ import { glossaryPointer } from '../content-status.js'
 import { loadAllRules } from '../harness-utils.js'
 import { qualifyHarnessPaths } from '../harness-paths.js'
 import { resolvePlaceholders } from '../resolver.js'
-import { OutputWriter, withWriter } from '../safe-write.js'
+import { OutputWriter, withWriter, escapesProject } from '../safe-write.js'
 import type { AdapterResult, ProjectDetails, Registry, ToolConfig } from '../types.js'
 import { generateCursorHooks } from './cursor-hooks.js'
 import { mirrorHarnessAgentSkills } from './cursor-mirror-skills.js'
@@ -128,11 +128,16 @@ export class CursorAdapter {
     //    corresponde ao glob, sem ocupar contexto em outros momentos
     for (const mapping of this.registry.skillGlobs) {
       const skillPath = resolve(harnessRoot(), `skills/${mapping.skill}/SKILL.md`)
+      const minPath = resolve(harnessRoot(), `skills/${mapping.skill}/SKILL.min.md`)
+      // o conteúdo vai inteiro para o .mdc: link para fora do projeto não é copiado
+      if (await escapesProject(skillPath, getRoot()) || await escapesProject(minPath, getRoot())) {
+        console.warn(`⚠️  skills/${mapping.skill}: link para fora do projeto — não copiado`)
+        continue
+      }
       const raw = await readFile(skillPath, 'utf-8').catch(() => null)
       if (!raw) continue
 
       // Usa a versão minificada se existir, senão a completa
-      const minPath = resolve(harnessRoot(), `skills/${mapping.skill}/SKILL.min.md`)
       const minRaw = await out.read(minPath)
       // o frontmatter da skill não pode aparecer no meio da regra
       const content = splitFrontmatter(minRaw ?? raw).body

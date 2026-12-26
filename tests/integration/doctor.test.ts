@@ -168,6 +168,13 @@ describe('doctor: configuração', () => {
     expect((await find('sync-fails'))?.message).toContain('nao-existe')
   })
 
+  it('registry: token_env com nome não permitido é apontado', async () => {
+    await configure(c => {
+      c.registry = { scopes: { org: { skills_base_url: 'https://example.test/s', token_env: 'MYORG_GITHUB_TOKEN' } } }
+    })
+    expect((await find('registry-token-ignored'))?.paths).toEqual(['@org: MYORG_GITHUB_TOKEN'])
+  })
+
   it('registry: HTTP, credencial (sem imprimir) e token ausente', async () => {
     await configure(c => {
       c.registry.skills_base_url = 'http://example.test/skills'
