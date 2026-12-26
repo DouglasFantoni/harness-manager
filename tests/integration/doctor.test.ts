@@ -443,3 +443,47 @@ describe('doctor: entradas difíceis', () => {
     expect(await find('unrecorded-generated')).toBeUndefined()
   })
 })
+
+describe('doctor: não acusa a mais', () => {
+  it('órfão já apagado sai do relatório', async () => {
+    await sync()
+    await configure(c => { c.tools['claude-code'].enabled = false })
+    const paths = (await find('orphan-generated'))?.paths ?? []
+    expect(paths.length).toBeGreaterThan(0)
+    for (const path of paths) await rm(at(path), { recursive: true, force: true })
+    expect(await find('orphan-generated')).toBeUndefined()
+  })
+
+  it('link quebrado não aparece também como conflito de skill', async () => {
+    await sync()
+    await rm(at('.claude/skills/spec-reader'), { recursive: true })
+    await linkDir('../../nada', at('.claude/skills/spec-reader'))
+    expect((await find('broken-link'))?.paths).toEqual(['.claude/skills/spec-reader'])
+    expect(await find('skill-conflict')).toBeUndefined()
+  })
+
+  it('espelho registrado de ferramenta desligada é órfão, não sobra', async () => {
+    await configure(c => { delete c.skills })
+    await sync()
+    await configure(c => { c.tools.cursor.enabled = false })
+    expect((await find('legacy-leftover'))?.paths ?? []).not.toContain('.cursor/skills')
+    expect((await find('orphan-generated'))?.paths?.some(p => p.startsWith('.cursor/skills/'))).toBe(true)
+  })
+
+  it('manifesto ilegível (só aviso) não interrompe as demais verificações', async () => {
+    await put('.harness/.state/generated.json', 'x')
+    expect(await find('outdated')).toBeDefined()
+  })
+
+  it('espelho bloqueado vira achado sem imprimir nada', async () => {
+    await configure(c => { delete c.skills })
+    await mkdir(at('.cursor'))
+    await linkDir('../.harness/skills', at('.cursor/skills'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    log.mockClear()
+    warn.mockClear()
+    expect(await find('sync-blocked')).toBeDefined()
+    expect(warn).not.toHaveBeenCalled()
+    expect(log).not.toHaveBeenCalled()
+  })
+})
