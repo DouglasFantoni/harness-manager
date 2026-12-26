@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, writeFile } from 'fs/promises'
+import { access, readFile } from 'fs/promises'
 import { resolve } from 'path'
 import {
     compareSemver,
@@ -11,13 +11,20 @@ import {
     resolveSkillChangelogUrl,
     resolveSkillUrl,
 } from '../registry-remote.js'
-import { extractMeta, extractVersion, injectLocalMeta, sameIgnoringSyncDate } from '../remote-meta.js'
+import {
+    backupNotice,
+    CUSTOM_END,
+    CUSTOM_START,
+    extractMeta,
+    extractVersion,
+    injectLocalMeta,
+    sameIgnoringSyncDate,
+    writeRemoteItem,
+} from '../remote-meta.js'
+import { OutputWriter, withWriter } from '../safe-write.js'
 
 function harnessDir() { return resolve(process.cwd(), '.harness') }
 function skillsDir() { return resolve(harnessDir(), 'skills') }
-
-const CUSTOM_START = '<!-- HARNESS:CUSTOM:START -->'
-const CUSTOM_END   = '<!-- HARNESS:CUSTOM:END -->'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -35,6 +42,7 @@ interface SyncResult {
   fromVersion?: string
   toVersion?: string
   error?: string
+  backup?: string
   breaking?: boolean
 }
 
@@ -51,9 +59,8 @@ export async function runSkillSync(args: string[]): Promise<void> {
     return
   }
 
-  const results = target
-    ? [await syncSkill(target, dryRun)]
-    : await syncAllSkills(dryRun)
+  const results = await withWriter(process.cwd(), dryRun, undefined, async out =>
+    target ? [await syncSkill(target, out, dryRun)] : syncAllSkills(out, dryRun))
 
   printSyncResults(results, dryRun)
 }
@@ -112,8 +119,12 @@ export async function runSkillAdd(args: string[]): Promise<void> {
     registry_ref: ref.raw,
   })
 
-  await mkdir(destDir, { recursive: true })
-  await writeFile(destPath, withMeta, 'utf-8')
+  const written = await withWriter(process.cwd(), false, undefined, out =>
+    writeRemoteItem(out, destPath, withMeta))
+  if (written.status === 'conflict') {
+    console.error(`❌ Não instalado: ${written.reason}`)
+    process.exit(1)
+  }
 
   console.log(`✅ Skill instalada em .harness/skills/${installName}/SKILL.md`)
   console.log(`   Referência: ${ref.raw}`)
@@ -129,12 +140,12 @@ export async function runSkillAdd(args: string[]): Promise<void> {
 
 // ─── Lógica de sync ──────────────────────────────────────────────────────────
 
-async function syncAllSkills(dryRun: boolean): Promise<SyncResult[]> {
+async function syncAllSkills(out: OutputWriter, dryRun: boolean): Promise<SyncResult[]> {
   const dirs = await listSkillDirs()
-  return Promise.all(dirs.map(name => syncSkill(name, dryRun)))
+  return Promise.all(dirs.map(name => syncSkill(name, out, dryRun)))
 }
 
-async function syncSkill(name: string, dryRun: boolean): Promise<SyncResult> {
+async function syncSkill(name: string, out: OutputWriter, dryRun: boolean): Promise<SyncResult> {
   const skillPath = resolve(skillsDir(), name, 'SKILL.md')
 
   const local = await readFile(skillPath, 'utf-8').catch(() => null)
@@ -186,13 +197,17 @@ async function syncSkill(name: string, dryRun: boolean): Promise<SyncResult> {
       console.log(warning)
       await logChangelogIfPresent(meta.source, registryConfig, meta)
     }
-    const merged = mergeSkill(local, remote, meta)
-    await writeFile(skillPath, merged, 'utf-8')
+  }
+
+  const written = await writeRemoteItem(out, skillPath, mergeSkill(local, remote, meta))
+  if (written.status === 'conflict') {
+    return { skill: name, status: 'error', error: written.reason }
   }
 
   return {
     skill: name,
     status: 'updated',
+    backup: written.backup,
     fromVersion: meta.version,
     toVersion: remoteVersion ?? undefined,
     breaking: semver.breaking,
@@ -321,6 +336,7 @@ function printSyncResults(results: SyncResult[], dryRun: boolean): void {
     switch (r.status) {
       case 'updated':
         console.log(`✅ ${r.skill}: ${r.fromVersion ?? '?'} → ${r.toVersion ?? '?'}${dryRun ? ' (dry-run)' : ''}`)
+        if (r.backup) console.log(backupNotice(r.backup, dryRun))
         updated++
         break
       case 'up-to-date':
