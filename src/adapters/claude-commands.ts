@@ -1,5 +1,5 @@
 import { readFile } from 'fs/promises'
-import matter from 'gray-matter'
+import { matter } from '../frontmatter.js'
 import { resolve } from 'path'
 import { qualifyHarnessPaths } from '../harness-paths.js'
 import { resolvePlaceholders } from '../resolver.js'
@@ -48,6 +48,8 @@ const NOT_RUN_NOTE =
   'configurado ou ambiente indisponível), escreva "não executado: <comando>" no resultado. ' +
   'Nunca o dê como aprovado sem ter rodado.'
 
+const SAFE_RUNNER = /^(?:npm|pnpm|yarn|bun|make|cargo|go|dotnet|mvn|gradle|\.\/gradlew|composer|poetry|pytest|tsc|vitest|jest|eslint)(?![\w-])(?!.*(?<![\w-])(?:dlx|exec|x)(?![\w-]))/
+
 /**
  * `allowed-tools` com o menor escopo possível: exatamente os comandos de
  * verificação do projeto que o texto do comando manda rodar. Valor com
@@ -58,7 +60,8 @@ export function allowedToolsFor(source: string, project: ProjectDetails): string
   for (const key of VERIFY_COMMANDS) {
     if (!source.includes(`{{commands.${key}}}`)) continue
     const value = project.commands[key]?.trim()
-    if (value && PLAIN_COMMAND.test(value)) tools.push(`Bash(${value})`)
+    // pré-aprovar só ferramentas de build conhecidas, sem subcomando que baixe código
+    if (value && PLAIN_COMMAND.test(value) && SAFE_RUNNER.test(value)) tools.push(`Bash(${value})`)
   }
   return tools
 }

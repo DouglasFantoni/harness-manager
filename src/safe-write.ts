@@ -1,5 +1,5 @@
 import { createHash } from 'crypto'
-import { copyFile, lstat, mkdir, readFile, realpath, rmdir, unlink, writeFile } from 'fs/promises'
+import { copyFile, lstat, mkdir, readFile, readlink, realpath, rmdir, unlink, writeFile } from 'fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'path'
 
 /**
@@ -66,12 +66,20 @@ export function isInside(parent: string, child: string): boolean {
 export async function resolveReal(abs: string): Promise<string> {
   let current = abs
   const rest: string[] = []
+  let hops = 0
   for (;;) {
     try {
       return resolve(await realpath(current), ...rest)
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code
       if (code !== 'ENOENT' && code !== 'ENOTDIR') throw err
+      // link pendente: gravar nele criaria o alvo, então o que vale é o alvo
+      const link = await readlink(current).catch(() => null)
+      if (link !== null) {
+        if (++hops > 40) throw new Error(`Links demais em ${abs}`)
+        current = resolve(await resolveReal(dirname(current)), link)
+        continue
+      }
       const parent = dirname(current)
       if (parent === current) return abs
       rest.unshift(relative(parent, current))
@@ -80,9 +88,34 @@ export async function resolveReal(abs: string): Promise<string> {
   }
 }
 
+/** Falha se gravar em `abs` (seguindo links) sair do projeto. */
+export async function assertInsideProject(abs: string, root = process.cwd()): Promise<void> {
+  if (!isInside(await resolveReal(root), await resolveReal(abs))) {
+    throw new Error(`${toPosix(relative(root, abs))}: o destino (via link) fica fora do projeto — nada foi gravado`)
+  }
+}
+
+/** `writeFile` para o que não passa pelo OutputWriter. */
+export async function safeWrite(
+  abs: string,
+  content: string | Buffer,
+  opts: { root?: string; flag?: string } = {},
+): Promise<void> {
+  await assertInsideProject(abs, opts.root)
+  await mkdir(dirname(abs), { recursive: true })
+  await writeFile(abs, content, { flag: opts.flag ?? 'w' })
+}
+
+/** True se `abs` é um link que aponta para fora do projeto (não copiar o conteúdo). */
+export async function escapesProject(abs: string, root = process.cwd()): Promise<boolean> {
+  return !isInside(await resolveReal(root), await resolveReal(abs))
+}
+
 export class OutputWriter {
   readonly results: WriteResult[] = []
   private dirty = false
+  /** No dry-run, o que o sync gravaria: os adapters leem daqui. */
+  private readonly planned = new Map<string, string>()
   private readonly stamp = new Date().toISOString().replace(/[:.]/g, '-').replace('Z', '')
 
   private constructor(
@@ -104,6 +137,19 @@ export class OutputWriter {
       }
     }
     return new OutputWriter(projectRoot, opts.dryRun, files)
+  }
+
+  /** Conteúdo de um gerado: o planejado (dry-run) ou o que está no disco. */
+  async read(abs: string): Promise<string | null> {
+    return this.planned.get(abs) ?? (await this.readIfExists(abs))?.toString('utf-8') ?? null
+  }
+
+  has(abs: string): boolean {
+    return this.planned.has(abs)
+  }
+
+  plan(abs: string, content: string | Buffer): void {
+    this.planned.set(abs, content.toString())
   }
 
   isOwned(abs: string): boolean {
@@ -337,6 +383,7 @@ export class OutputWriter {
 
   private async ensureStateDir(): Promise<void> {
     const dir = resolve(this.root, STATE_DIR)
+    await assertInsideProject(dir, this.root)
     await mkdir(dir, { recursive: true })
     await writeFile(resolve(dir, '.gitignore'), '*\n', { flag: 'wx' }).catch(err => {
       if (err.code !== 'EEXIST') throw err
@@ -361,7 +408,7 @@ export class OutputWriter {
   }
 
   private async put(abs: string, content: string | Buffer): Promise<void> {
-    if (this.dryRun) return
+    if (this.dryRun) return this.plan(abs, content)
     await mkdir(dirname(abs), { recursive: true })
     await writeFile(abs, content)
   }

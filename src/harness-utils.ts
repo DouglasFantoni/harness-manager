@@ -21,7 +21,7 @@ export function stripPackBookkeeping(content: string): string {
 export async function loadAllRules(harnessRoot: string): Promise<string> {
   const { readFile, readdir } = await import('fs/promises')
   const { resolve } = await import('path')
-  const matter = (await import('gray-matter')).default
+  const { matter } = await import('./frontmatter.js')
 
   const parts: string[] = []
 

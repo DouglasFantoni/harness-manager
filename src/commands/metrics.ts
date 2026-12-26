@@ -14,6 +14,7 @@ import {
     writeMetricsFile,
 } from '../evolution/metrics.js'
 import { listPendingProposals } from '../evolution/proposals.js'
+import { assertKnownFlags } from '../cli-args.js'
 
 function parseNumberFlag(args: string[], flag: string): number | undefined {
   for (let i = 0; i < args.length; i++) {
@@ -24,6 +25,7 @@ function parseNumberFlag(args: string[], flag: string): number | undefined {
 }
 
 export async function runMetrics(args: string[]): Promise<void> {
+  assertKnownFlags(args, ['--write', '--check'], ['--since'])
   const write = args.includes('--write')
   const check = args.includes('--check')
   const sinceDays = parseNumberFlag(args, '--since')

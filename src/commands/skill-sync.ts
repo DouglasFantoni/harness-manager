@@ -22,6 +22,7 @@ import {
     writeRemoteItem,
 } from '../remote-meta.js'
 import { OutputWriter, withWriter } from '../safe-write.js'
+import { assertKnownFlags } from '../cli-args.js'
 
 function harnessDir() { return resolve(process.cwd(), '.harness') }
 function skillsDir() { return resolve(harnessDir(), 'skills') }
@@ -49,6 +50,7 @@ interface SyncResult {
 // ─── Comandos públicos ────────────────────────────────────────────────────────
 
 export async function runSkillSync(args: string[]): Promise<void> {
+  assertKnownFlags(args.filter(a => a.startsWith('--')), ['--dry-run', '--check'])
   const dryRun  = args.includes('--dry-run')
   const check   = args.includes('--check')
   const target  = args.find(a => !a.startsWith('--'))
@@ -393,7 +395,7 @@ async function logChangelogIfPresent(
       config,
       scope: scopeOf(meta),
     })
-    const preview = body.trim().split('\n').slice(0, 12).join('\n')
+    const preview = body.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '').trim().split('\n').slice(0, 12).join('\n')
     console.log(`\n   CHANGELOG (preview):\n${preview}\n`)
   } catch {
     // optional file

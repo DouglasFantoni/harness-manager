@@ -11,7 +11,7 @@ import { generateContext } from './context-gen.js'
 import { legacyIgnoreWarnings, updateGitignore } from './gitignore.js'
 import { generateIndexFiles } from './index-generator.js'
 import { DEFAULT_SKILL_FOLDERS, discoverProjectSkills } from './project-skills.js'
-import { loadRegistry } from './registry.js'
+import { buildSkillGlobs, loadRegistry } from './registry.js'
 import { warnThirdPartyHarnessDep } from './package-check.js'
 import { missingPlaceholders, resetWarnings } from './resolver.js'
 import { OutputWriter, WriteResult, WriteStatus } from './safe-write.js'
@@ -85,10 +85,10 @@ export async function runSync(flags: SyncFlags): Promise<void> {
   }
 
   // Gera SKILL.min.md e reporta métricas de tokens
-  if (!flags.dryRun) {
-    const minResults = await generateSkillMinFiles()
+  {
+    const minResults = await generateSkillMinFiles(flags.dryRun, writer)
     const changed = minResults.filter(r => r.changed)
-    if (changed.length > 0) {
+    if (!flags.dryRun && changed.length > 0) {
       const totalBefore = changed.reduce((s, r) => s + r.tokensBefore, 0)
       const totalAfter  = changed.reduce((s, r) => s + r.tokensAfter, 0)
       const pct = Math.round((1 - totalAfter / totalBefore) * 100)
@@ -126,6 +126,7 @@ export async function runSync(flags: SyncFlags): Promise<void> {
     )
     // Atualiza o registry em memória para incluir as novas skills
     registry.skills.push(...registered.skills)
+    registry.skillGlobs = buildSkillGlobs(registry.skills)
     console.log()
   }
   if (registered.hooks.length > 0) {

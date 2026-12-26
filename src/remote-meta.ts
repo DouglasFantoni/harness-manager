@@ -1,4 +1,4 @@
-import matter from 'gray-matter'
+import { matter } from './frontmatter.js'
 import { relative } from 'path'
 import { toPosix, type OutputWriter, type WriteResult } from './safe-write.js'
 
@@ -68,7 +68,7 @@ export function extractVersion(content: string): string | null {
   const version = extractMeta(content).version
   if (version) return version
   try {
-    const data = matter(content, {}).data as { version?: unknown }
+    const data = matter(content).data as { version?: unknown }
     return data.version === undefined ? null : String(data.version)
   } catch {
     return null

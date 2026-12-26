@@ -8,6 +8,7 @@ import {
   toPosix,
   withWriter,
 } from './safe-write.js'
+import { escapesProject } from './safe-write.js'
 
 export type LinkStrategy = 'symlink' | 'copy'
 
@@ -57,7 +58,9 @@ async function listFiles(dir: string, prefix = ''): Promise<string[]> {
   const out: string[] = []
   for (const e of await readdir(join(dir, prefix), { withFileTypes: true })) {
     const rel = prefix ? join(prefix, e.name) : e.name
-    if (e.isDirectory()) out.push(...(await listFiles(dir, rel)))
+    if (e.isSymbolicLink() && await escapesProject(join(dir, rel))) {
+      console.warn(`⚠️  ${join(dir, rel)}: link para fora do projeto — não copiado`)
+    } else if (e.isDirectory()) out.push(...(await listFiles(dir, rel)))
     else out.push(rel)
   }
   return out

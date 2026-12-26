@@ -1,5 +1,6 @@
 import { readFile, writeFile, readdir } from 'fs/promises'
 import { resolve } from 'path'
+import { safeWrite } from '../safe-write.js'
 
 function harnessDir() { return resolve(process.cwd(), '.harness') }
 function tracesDir()  { return resolve(harnessDir(), 'evolution/traces') }
@@ -115,7 +116,7 @@ export async function runAnalyze(dryRun = false): Promise<AnalysisResult | null>
 
   if (!dryRun) {
     const outPath = resolve(tracesDir(), '_analysis.json')
-    await writeFile(outPath, JSON.stringify(result, null, 2) + '\n', 'utf-8')
+    await safeWrite(outPath, JSON.stringify(result, null, 2) + '\n')
     console.log(`✅ Análise salva em evolution/traces/_analysis.json`)
   }
 
