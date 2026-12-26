@@ -2,6 +2,7 @@ import { readFile } from 'fs/promises'
 import matter from 'gray-matter'
 import { resolve } from 'path'
 import { DEFAULT_COPILOT_MIRROR_ROOT } from '../config.js'
+import { countEntries } from '../content-status.js'
 import { loadAllRules } from '../harness-utils.js'
 import { resolvePlaceholders } from '../resolver.js'
 import { OutputWriter, withWriter } from '../safe-write.js'
@@ -89,7 +90,7 @@ Antes de qualquer task, leia \`${mirrorRootRel}/hooks/pre-task.md\`.`
     if (!raw) return ''
     const { content } = matter(raw)
     const trimmed = content.trim()
-    if (!trimmed || trimmed.startsWith('> Preencha')) return ''
+    if (!countEntries(content)) return ''
     return `## Glossário\n\n${trimmed}`
   }
 

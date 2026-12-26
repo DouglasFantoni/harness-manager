@@ -1,5 +1,6 @@
 import { readFile } from 'fs/promises'
 import { resolve } from 'path'
+import { glossaryPointer } from '../content-status.js'
 import matter from 'gray-matter'
 import { resolvePlaceholders } from '../resolver.js'
 import { loadAllRules } from '../harness-utils.js'
@@ -42,6 +43,7 @@ export class ClaudeCodeAdapter {
     sections.push(this.buildHeader())
     sections.push(`## Regras Globais\n\n${await loadAllRules(harnessRoot())}`)
     sections.push(await this.loadSection('core/context.md', '## Contexto do Projeto'))
+    sections.push(await glossaryPointer(getRoot()))
     sections.push(await this.buildSkillsIndex())
     sections.push(await this.loadSection('hooks/pre-task.md', '## Pre-Task Hook'))
     sections.push(await this.loadSection('hooks/on-error.md', '## On-Error Hook'))

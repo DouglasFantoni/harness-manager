@@ -2,6 +2,7 @@ import { readFile } from 'fs/promises'
 import matter from 'gray-matter'
 import { basename, resolve } from 'path'
 import { DEFAULT_AGENT_SKILLS_MIRROR_ROOT } from '../config.js'
+import { glossaryPointer } from '../content-status.js'
 import { loadAllRules } from '../harness-utils.js'
 import { resolvePlaceholders } from '../resolver.js'
 import { OutputWriter, withWriter } from '../safe-write.js'
@@ -158,6 +159,7 @@ export class CursorAdapter {
 
   private async buildMainRule(): Promise<string> {
     const rulesContent = await loadAllRules(harnessRoot())
+    const glossary = await glossaryPointer(getRoot())
 
     const skillsNote = this.options.skipSkillsMirror
       ? 'Skills nativas em `.cursor/skills/` (symlink → `.harness/skills/`).'
@@ -174,7 +176,7 @@ export class CursorAdapter {
 Antes de qualquer task, consulte \`.harness/hooks/pre-task.md\`.
 Índice de skills: \`.harness/skills/_index.md\`.
 ${skillsNote}
-Em caso de erro: \`.harness/hooks/on-error.md\`.
+Em caso de erro: \`.harness/hooks/on-error.md\`.${glossary ? `\n${glossary}` : ''}
 Hooks executáveis (prompt): \`.cursor/hooks.json\` (gerado do harness; entradas \`_harness\` são substituídas no sync).
 ${this.toolConfig.supports_mcp ? 'MCP recomendado: `.cursor/MCP-RECOMMENDED.md` e template `.cursor/mcp.recommended.json` (copie para `mcp.json`).' : ''}
 

@@ -5,6 +5,7 @@ import { CopilotAdapter } from './adapters/copilot.js'
 import { CursorAdapter } from './adapters/cursor.js'
 import { autoRegister } from './auto-register.js'
 import { loadConfig } from './config.js'
+import { KNOWLEDGE_FILES, knowledgeStatus } from './content-status.js'
 import { printContextBudgetWarnings } from './context-budget.js'
 import { generateContext } from './context-gen.js'
 import { legacyIgnoreWarnings, updateGitignore } from './gitignore.js'
@@ -226,6 +227,12 @@ export async function runSync(flags: SyncFlags): Promise<void> {
   }
 
   printResultsSummary(writer.results, flags.dryRun)
+
+  const knowledge = await knowledgeStatus(process.cwd())
+  if (!knowledge.glossary || !knowledge.mistakes) {
+    const counts = KNOWLEDGE_FILES.map(f => `${f.label} ${knowledge[f.key]}`).join(', ')
+    console.log(`📚 Conhecimento do projeto: ${counts}. Para preencher: /harness:setup\n`)
+  }
 
   if (!flags.dryRun) {
     await printContextBudgetWarnings(config, alwaysOn)
