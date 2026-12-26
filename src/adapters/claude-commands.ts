@@ -122,7 +122,7 @@ export async function generateClaudeCommands(opts: {
     const runsChecks = VERIFY_COMMANDS.some(k => content.includes(`{{commands.${k}}}`))
 
     let body = resolvePlaceholders(content.trim(), opts.project, { missing: 'label' })
-    body = await qualifyHarnessPaths(body, opts.projectRoot)
+    body = await qualifyHarnessPaths(body, opts.projectRoot, path => opts.writer.has(path))
     body = qualifyCommandNames(body, slashByName)
     if (runsChecks) body += `\n\n${NOT_RUN_NOTE}`
 

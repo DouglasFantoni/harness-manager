@@ -74,6 +74,8 @@ export interface SyncReport {
   missingPlaceholders: string[]
   /** Linhas do .gitignore antigo que escondem conteúdo da pessoa. */
   hiddenByGitignore: string[]
+  /** O bloco do harness no .gitignore precisa de linhas novas (ou foi atualizado). */
+  gitignoreOutdated: boolean
 }
 
 export async function runSync(flags: SyncFlags): Promise<void> {
@@ -233,7 +235,7 @@ export async function syncWithReport(flags: SyncFlags): Promise<SyncReport> {
     }
   }
 
-  await updateGitignore(
+  const gitignore = await updateGitignore(
     process.cwd(),
     [...ignoreEntries, ...ruleFiles.map(f => relative(process.cwd(), f))],
     { create: false, dryRun: flags.dryRun },
@@ -272,6 +274,7 @@ export async function syncWithReport(flags: SyncFlags): Promise<SyncReport> {
     alwaysOn,
     missingPlaceholders: missing,
     hiddenByGitignore: hidden,
+    gitignoreOutdated: gitignore === 'updated' || gitignore === 'created',
   }
 
   } finally {

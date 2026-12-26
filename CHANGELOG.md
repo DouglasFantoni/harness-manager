@@ -10,6 +10,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Não publicado]
 
 ### Adicionado
+- `doctor`: lê `workspaces` e Dockerfiles, reconhece `npm x`/`bun x`, segue `@import` aninhado, não quebra com config malformada e não duplica `sync-blocked`.
 - `harness doctor`: diagnóstico somente leitura da instalação, com como resolver cada achado; sai com 1 em erro (`--strict` inclui avisos; `--json` para máquinas)
 
 ### Segurança
