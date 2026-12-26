@@ -8,6 +8,7 @@ import { OutputWriter } from '../safe-write.js'
 import { copyScaffold } from '../scaffold-copy.js'
 import { warnThirdPartyHarnessDep } from '../package-check.js'
 import { linkIgnoreEntries, linkSkills, printLinkResults } from '../skills-link.js'
+import { safeWrite } from '../safe-write.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const SCAFFOLD = resolve(__dirname, '../../scaffold')
@@ -66,7 +67,7 @@ export async function runInit(args: string[]): Promise<void> {
     console.log('🔍 Detectando projeto...')
     const { details, reviewHints } = await detectProject()
 
-    await writeFile(detailsPath, JSON.stringify(details, null, 2), 'utf-8')
+    await safeWrite(detailsPath, JSON.stringify(details, null, 2))
     console.log(`   ✅ ${link('.harness/project-details.json', detailsPath)} gerado\n`)
 
     await patchGitignore(ignoreEntries)

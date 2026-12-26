@@ -2,6 +2,7 @@ import { writeFile } from 'fs/promises'
 import type { FeedbackEntry } from '../types.js'
 import { todayIso } from './config.js'
 import { metricsPath } from './paths.js'
+import { safeWrite } from '../safe-write.js'
 
 export interface SkillAggregate {
   name: string
@@ -168,7 +169,7 @@ ${commandRows}
 }
 
 export async function writeMetricsFile(report: MetricsReport): Promise<void> {
-  await writeFile(metricsPath(), formatMetricsMarkdown(report) + '\n', 'utf-8')
+  await safeWrite(metricsPath(), formatMetricsMarkdown(report) + '\n')
 }
 
 export function formatMetricsStdout(report: MetricsReport): string {

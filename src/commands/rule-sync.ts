@@ -1,4 +1,4 @@
-import { access, mkdir, readdir, readFile, writeFile } from 'fs/promises'
+import { access, readdir, readFile } from 'fs/promises'
 import { resolve } from 'path'
 import {
     compareSemver,
@@ -11,13 +11,21 @@ import {
     resolveRuleChangelogUrl,
     resolveRulePackUrl,
 } from '../registry-remote.js'
-import { extractMeta, extractVersion, injectLocalMeta, sameIgnoringSyncDate } from '../remote-meta.js'
+import {
+    backupNotice,
+    CUSTOM_END,
+    CUSTOM_START,
+    extractMeta,
+    extractVersion,
+    injectLocalMeta,
+    sameIgnoringSyncDate,
+    writeRemoteItem,
+} from '../remote-meta.js'
+import { OutputWriter, withWriter } from '../safe-write.js'
+import { assertKnownFlags } from '../cli-args.js'
 
 function harnessDir()  { return resolve(process.cwd(), '.harness') }
 function rulesDir()    { return resolve(harnessDir(), 'core/rules') }
-
-const CUSTOM_START = '<!-- HARNESS:CUSTOM:START -->'
-const CUSTOM_END   = '<!-- HARNESS:CUSTOM:END -->'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -36,11 +44,13 @@ interface SyncResult {
   fromVersion?: string
   toVersion?: string
   error?: string
+  backup?: string
 }
 
 // ─── Comandos públicos ────────────────────────────────────────────────────────
 
 export async function runRuleSync(args: string[]): Promise<void> {
+  assertKnownFlags(args.filter(a => a.startsWith('--')), ['--dry-run', '--check'])
   const dryRun = args.includes('--dry-run')
   const check  = args.includes('--check')
   const target = args.find(a => !a.startsWith('--'))
@@ -51,9 +61,8 @@ export async function runRuleSync(args: string[]): Promise<void> {
     return
   }
 
-  const results = target
-    ? [await syncPack(target, dryRun)]
-    : await syncAllPacks(dryRun)
+  const results = await withWriter(process.cwd(), dryRun, undefined, async out =>
+    target ? [await syncPack(target, out, dryRun)] : syncAllPacks(out, dryRun))
 
   printResults(results, dryRun)
 }
@@ -111,8 +120,12 @@ export async function runRuleAdd(args: string[]): Promise<void> {
     registry_ref: ref.raw,
   })
 
-  await mkdir(rulesDir(), { recursive: true })
-  await writeFile(destPath, withMeta, 'utf-8')
+  const written = await withWriter(process.cwd(), false, undefined, out =>
+    writeRemoteItem(out, destPath, withMeta))
+  if (written.status === 'conflict') {
+    console.error(`❌ Não instalado: ${written.reason}`)
+    process.exit(1)
+  }
 
   console.log(`✅ Rule pack instalado em .harness/core/rules/${installName}.md`)
   console.log(`   Referência: ${ref.raw}`)
@@ -127,12 +140,12 @@ export async function runRuleAdd(args: string[]): Promise<void> {
 
 // ─── Sync ─────────────────────────────────────────────────────────────────────
 
-async function syncAllPacks(dryRun: boolean): Promise<SyncResult[]> {
+async function syncAllPacks(out: OutputWriter, dryRun: boolean): Promise<SyncResult[]> {
   const packs = await listRulePacks()
-  return Promise.all(packs.map(name => syncPack(name, dryRun)))
+  return Promise.all(packs.map(name => syncPack(name, out, dryRun)))
 }
 
-async function syncPack(name: string, dryRun: boolean): Promise<SyncResult> {
+async function syncPack(name: string, out: OutputWriter, dryRun: boolean): Promise<SyncResult> {
   const packPath = resolve(rulesDir(), `${name}.md`)
   const local = await readFile(packPath, 'utf-8').catch(() => null)
 
@@ -181,13 +194,17 @@ async function syncPack(name: string, dryRun: boolean): Promise<SyncResult> {
       console.log(warning)
       await logRuleChangelogIfPresent(meta.source, registryConfig, meta)
     }
-    const merged = mergePack(local, remote, meta)
-    await writeFile(packPath, merged, 'utf-8')
+  }
+
+  const written = await writeRemoteItem(out, packPath, mergePack(local, remote, meta))
+  if (written.status === 'conflict') {
+    return { pack: name, status: 'error', error: written.reason }
   }
 
   return {
     pack: name,
     status: 'updated',
+    backup: written.backup,
     fromVersion: meta.version,
     toVersion: remoteVersion,
   }
@@ -298,6 +315,7 @@ function printResults(results: SyncResult[], dryRun: boolean): void {
     switch (r.status) {
       case 'updated':
         console.log(`✅ ${r.pack}: ${r.fromVersion ?? '?'} → ${r.toVersion ?? '?'}${dryRun ? ' (dry-run)' : ''}`)
+        if (r.backup) console.log(backupNotice(r.backup, dryRun))
         updated++
         break
       case 'up-to-date':
@@ -365,7 +383,7 @@ async function logRuleChangelogIfPresent(
       config,
       scope: scopeOf(meta),
     })
-    const preview = body.trim().split('\n').slice(0, 12).join('\n')
+    const preview = body.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '').trim().split('\n').slice(0, 12).join('\n')
     console.log(`\n   CHANGELOG (preview):\n${preview}\n`)
   } catch {
     // optional

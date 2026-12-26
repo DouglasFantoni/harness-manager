@@ -1,5 +1,5 @@
 import { readFile } from 'fs/promises'
-import matter from 'gray-matter'
+import { matter } from '../frontmatter.js'
 import { basename, resolve } from 'path'
 import { DEFAULT_AGENT_SKILLS_MIRROR_ROOT } from '../config.js'
 import { glossaryPointer } from '../content-status.js'
@@ -106,6 +106,7 @@ export class CursorAdapter {
       const resolved = await qualifyHarnessPaths(
         resolvePlaceholders(content, this.project, { missing: 'label' }),
         getRoot(),
+        path => out.has(path),
       )
 
       const mdc = this.buildMdc({
@@ -131,7 +132,7 @@ export class CursorAdapter {
 
       // Usa a versão minificada se existir, senão a completa
       const minPath = resolve(harnessRoot(), `skills/${mapping.skill}/SKILL.min.md`)
-      const minRaw = await readFile(minPath, 'utf-8').catch(() => null)
+      const minRaw = await out.read(minPath)
       const content = minRaw ?? raw
 
       const mdc = this.buildMdc({
@@ -207,7 +208,7 @@ ${rulesContent.trim()}`,
   }): string {
     const globsStr = opts.globs.length ? JSON.stringify(opts.globs) : '[]'
     return `---
-description: ${opts.description}
+description: ${String(opts.description).replace(/\s*[\r\n]+\s*/g, ' ')}
 alwaysApply: ${opts.alwaysApply}
 globs: ${globsStr}
 ---

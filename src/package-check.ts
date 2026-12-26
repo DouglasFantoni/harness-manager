@@ -35,14 +35,18 @@ export async function findThirdPartyHarnessDep(root: string): Promise<string[]> 
 }
 
 const REMOTE_RUN =
-  /\b(npx|bunx|pnpx|npm exec|(?:pnpm|yarn) dlx)\s+((?:-\S+\s+)*)(?:@ai-harness\/(?:cli|sync)|harness|harness-manager)(?=$|[\s@;&|"'])/g
+  /\b(npx|bunx|pnpx|npm exec|npm x|bun x|(?:pnpm|yarn) dlx)\s+((?:-\S+\s+)*)["']?(?:@ai-harness\/(?:cli|sync)|harness|harness-manager)(?=$|[\s@;&|"'])/g
 
 /**
  * O comando baixa um pacote de terceiro? Com `localInstall` (o projeto
  * declara o harness), só os que ignoram a instalação local (`dlx`) contam.
  */
 export function runsThirdPartyHarness(command: string, localInstall = false): boolean {
-  return [...command.matchAll(REMOTE_RUN)].some(([, runner, flags]) => {
+  // citar o comando num `echo` não o executa
+  const executed = command.split(/&&|\|\||[;|]/)
+    .filter(part => !/^\s*(?:-\s+)?(?:run:\s*|RUN\s+)?(?:echo|printf)\b/.test(part))
+    .join('\n')
+  return [...executed.matchAll(REMOTE_RUN)].some(([, runner, flags]) => {
     if (/(^|\s)--(no|no-install|offline)\s/.test(flags)) return false
     return !localInstall || runner.endsWith('dlx') || runner === 'pnpx'
   })

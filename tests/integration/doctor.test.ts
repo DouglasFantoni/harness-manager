@@ -382,3 +382,64 @@ describe('doctor: saída', () => {
     expect(text).not.toContain('arquivo-9')
   })
 })
+
+describe('doctor: entradas difíceis', () => {
+  it('config malformada vira achado, sem derrubar o relatório', async () => {
+    await put('.harness/commands/index.json', '{"commands":[null]}')
+    await configure(c => { c.context_strategy.always_load = 'core/rules.md' })
+    expect((await find('invalid-json'))?.paths).toEqual([
+      '.harness/commands/index.json: formato inesperado',
+      '.harness/harness.config.json: formato inesperado',
+    ])
+  })
+
+  it('segue @import aninhado e ignora o que está em código', async () => {
+    await configure(c => { c.tools['claude-code'].context_file = 'docs/ai.md' })
+    await sync()
+    await put('CLAUDE.md', 'veja `@docs/ai.md`\n\n```\n@docs/ai.md\n```\n')
+    expect(await find('context-not-imported')).toBeDefined()
+    await put('CLAUDE.md', '@AGENTS.md\n')
+    await put('AGENTS.md', '@docs/ai.md\n')
+    expect(await find('context-not-imported')).toBeUndefined()
+    await rm(at('CLAUDE.md'))
+    await put('.claude/CLAUDE.md', '@../docs/ai.md\n')
+    expect(await find('context-not-imported')).toBeUndefined()
+  })
+
+  it('.claude/rules não precisa de import', async () => {
+    await configure(c => { c.tools['claude-code'].context_file = '.claude/rules/harness.md' })
+    await sync()
+    expect(await find('context-not-imported')).toBeUndefined()
+  })
+
+  it('workspaces do package.json e Dockerfile; echo não conta', async () => {
+    await put('package.json', '{"workspaces":["apps/*"],"scripts":{"x":"echo \\"nao rode npx harness aqui\\""}}')
+    await put('apps/api/package.json', '{"scripts":{"a":"npm x harness sync","b":"npx \\"harness\\" sync"}}')
+    await put('apps/api/Dockerfile', '# npx harness\nRUN bun x harness sync\n')
+    expect((await find('third-party-npx'))?.paths).toEqual([
+      'apps/api/Dockerfile:2', 'apps/api/package.json: script "a"', 'apps/api/package.json: script "b"',
+    ])
+  })
+
+  it('conhecimento preenchido não gera aviso', async () => {
+    await put('.harness/core/glossary.md', '# Glossário\n\n---\n\n## Pedido\nCompra confirmada\n')
+    await put('.harness/memory/mistakes.md', '# Erros\n\n---\n\n## 2026-01-01 — build\nrodar antes\n')
+    expect(await find('empty-knowledge')).toBeUndefined()
+  })
+
+  it('bloco do .gitignore incompleto é desatualização', async () => {
+    await put('.gitignore', '# >>> AI Harness (gerado; não edite este bloco)\n.harness/.state/\n# <<< AI Harness\n')
+    expect((await find('outdated'))?.paths).toContain('.gitignore')
+    await sync()
+    expect(await find('outdated')).toBeUndefined()
+  })
+
+  it('clone sem os ignorados não acusa gerado sem registro', async () => {
+    await sync()
+    for (const p of ['.harness/.state', '.harness/skills/_index.md', '.harness/commands/_index.md', '.harness/hooks/_index.md']) {
+      await rm(at(p), { recursive: true, force: true })
+    }
+    for (const e of (await readdir(at('.harness/skills'))).filter(n => !n.includes('.'))) await rm(at('.harness/skills', e, 'SKILL.min.md'), { force: true })
+    expect(await find('unrecorded-generated')).toBeUndefined()
+  })
+})

@@ -1,6 +1,7 @@
 import { backupMemoryFiles } from '../memory/backup.js'
 import { analyzeMemoryStatus, formatMemoryStatus, MEMORY_FILES } from '../memory/status.js'
 import { renderPrompt } from './prompt-render.js'
+import { assertKnownFlags } from '../cli-args.js'
 
 function parseFlag(args: string[], flag: string): string | undefined {
   for (let i = 0; i < args.length; i++) {
@@ -19,6 +20,7 @@ function parseNumberFlag(args: string[], flag: string, fallback: number): number
 
 export async function runMemory(args: string[]): Promise<void> {
   const sub = args[0]
+  assertKnownFlags(args.slice(1), ['--force', '--backup'], ['--per-file', '--total'])
 
   if (!sub || sub === '--help' || sub === '-h') {
     printUsage()
