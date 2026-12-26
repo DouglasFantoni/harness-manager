@@ -35,7 +35,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - Skills remotas sem Meta, falhas de verificação, placeholders crus, hooks acima do orçamento
 
 ### Alterado
-- O pacote passa a se chamar `kit-harness` (antes `@ai-harness/cli`, nome que no npm pertence a terceiro). Ainda não publicado. O comando `harness` continua igual e ganha o sinônimo `kit-harness`; o `.tgz` gerado é `kit-harness-<versão>.tgz`
+- O pacote passa a se chamar `kit-harness` (antes `@ai-harness/cli`, nome que no npm pertence a terceiro), publicado no npm com esse nome. O comando `harness` continua igual e ganha o sinônimo `kit-harness`; o `.tgz` gerado é `kit-harness-<versão>.tgz`
 - Um link por skill em vez de um link da pasta
 - Conteúdo gerado em bloco delimitado; `CLAUDE.md` e `.cursor/rules/` saem do `.gitignore` gerado
 - Comandos do Claude Code em `.claude/commands/harness/` (`/harness:*`)

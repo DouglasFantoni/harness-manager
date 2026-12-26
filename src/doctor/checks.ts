@@ -115,7 +115,7 @@ export async function checkDependencies(root: string, workspaces: string[] = [])
       id: 'third-party-package',
       severity: 'error',
       message: 'Dependência do npm com o nome do harness: é um pacote de TERCEIRO, não este projeto',
-      fix: 'Remova a linha antes do próximo install e instale o harness a partir do código (README, seção Instalação)',
+      fix: 'Remova a linha antes do próximo install e instale o pacote `kit-harness` (README, seção Instalação)',
     }),
     ...whenAny(installed, {
       id: 'third-party-installed',
@@ -127,7 +127,7 @@ export async function checkDependencies(root: string, workspaces: string[] = [])
       id: 'third-party-npx',
       severity: 'error',
       message: 'Comando que baixa do npm um pacote de terceiro quando o harness não está instalado',
-      fix: 'Troque por `harness <comando>`, com o harness instalado a partir do código',
+      fix: 'Troque por `harness <comando>`, com o pacote `kit-harness` instalado',
     }),
   ]
 }

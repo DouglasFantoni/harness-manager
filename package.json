@@ -1,8 +1,15 @@
 {
   "name": "kit-harness",
   "version": "1.0.0",
-  "private": true,
   "description": "AI Harness Framework — bootstrap and sync context for AI tools in any project",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DouglasFantoni/harness-manager.git"
+  },
+  "homepage": "https://github.com/DouglasFantoni/harness-manager#readme",
+  "bugs": {
+    "url": "https://github.com/DouglasFantoni/harness-manager/issues"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -12,8 +19,7 @@
   },
   "files": [
     "dist/",
-    "scaffold/",
-    "scripts/"
+    "scaffold/"
   ],
   "scripts": {
     "build": "tsc && node scripts/postbuild.js",
@@ -23,7 +29,8 @@
     "clean": "rm -rf dist",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "prepack": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && npm run build"
   },
   "dependencies": {
     "gray-matter": "^4.0.3",
