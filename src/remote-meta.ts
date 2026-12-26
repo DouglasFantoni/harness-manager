@@ -1,4 +1,9 @@
-import matter from 'gray-matter'
+import { matter } from './frontmatter.js'
+import { relative } from 'path'
+import { toPosix, type OutputWriter, type WriteResult } from './safe-write.js'
+
+export const CUSTOM_START = '<!-- HARNESS:CUSTOM:START -->'
+export const CUSTOM_END = '<!-- HARNESS:CUSTOM:END -->'
 
 /** Meta (`## Meta` em YAML) de skills e rule packs, inclusive os da registry. */
 export interface LocalMeta {
@@ -63,7 +68,7 @@ export function extractVersion(content: string): string | null {
   const version = extractMeta(content).version
   if (version) return version
   try {
-    const data = matter(content, {}).data as { version?: unknown }
+    const data = matter(content).data as { version?: unknown }
     return data.version === undefined ? null : String(data.version)
   } catch {
     return null
@@ -108,4 +113,31 @@ export function sameIgnoringSyncDate(a: string, b: string): boolean {
   const clean = (s: string) =>
     s.replace(/\r\n/g, '\n').replace(/^synced_at:.*\n/m, '').trimEnd()
   return clean(a) === clean(b)
+}
+
+/** O que o sync substitui: tudo menos a seção CUSTOM e a data de sincronização. */
+function replaceablePart(content: string): string {
+  let text = content.replace(/\r\n/g, '\n')
+  const start = text.indexOf(CUSTOM_START)
+  const end = text.indexOf(CUSTOM_END)
+  if (start !== -1 && end > start) {
+    const head = text.slice(0, start).replace(/(^|\n)## Customizações do projeto[ \t]*\n\s*$/, '$1')
+    text = head + text.slice(end + CUSTOM_END.length)
+  }
+  return text.replace(/^synced_at:.*\n/m, '').trimEnd()
+}
+
+/**
+ * Grava uma skill ou rule pack remoto. Editado fora do CUSTOM desde a última
+ * gravação (ou sem registro dela) ganha cópia de segurança antes.
+ */
+export function writeRemoteItem(out: OutputWriter, path: string, content: string): Promise<WriteResult> {
+  return out.writeFile(path, content, { isLegacy: () => true, fingerprint: replaceablePart })
+}
+
+export function backupNotice(backup: string, dryRun: boolean): string {
+  const where = toPosix(relative(process.cwd(), backup))
+  return dryRun
+    ? `   💾 ganharia cópia de segurança (edição fora do CUSTOM ou sem registro): ${where}`
+    : `   💾 cópia de segurança do anterior (edição fora do CUSTOM ou sem registro): ${where}`
 }

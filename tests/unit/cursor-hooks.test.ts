@@ -1,9 +1,13 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import {
     buildHarnessHooksFromRegistry,
     buildHarnessPromptHook,
     HARNESS_HOOK_CURSOR_MAP,
     mergeCursorHooksFile,
+    readHarnessHookBody,
 } from '../../src/adapters/cursor-hooks.js'
 import type { HookMeta } from '../../src/types.js'
 
@@ -51,6 +55,17 @@ describe('cursor-hooks', () => {
     expect(file.hooks.beforeSubmitPrompt?.length).toBe(1)
     expect(file.hooks.postToolUseFailure?.length).toBe(1)
     expect(file.hooks.beforeSubmitPrompt?.[0]._harness).toBe('pre-task')
+  })
+
+  it('readHarnessHookBody devolve o mesmo texto com CRLF ou LF', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'harness-hooks-'))
+    try {
+      await mkdir(join(root, 'hooks'))
+      await writeFile(join(root, 'hooks/pre-task.md'), '---\r\nx: 1\r\n---\r\n# Hook\r\n\r\n- item\r\n')
+      expect(await readHarnessHookBody(root, hooks[0])).toBe('# Hook\n\n- item')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   it('mergeCursorHooksFile preserves non-harness hooks', () => {

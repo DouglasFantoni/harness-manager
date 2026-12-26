@@ -1,6 +1,7 @@
-import { readdir, readFile, writeFile } from 'fs/promises'
+import { lstat, readdir, readFile } from 'fs/promises'
 import { resolve } from 'path'
 import { BLOCK_END, OutputWriter, toPosix } from './safe-write.js'
+import { safeWrite } from './safe-write.js'
 
 export const IGNORE_START = '# >>> AI Harness (gerado; não edite este bloco)'
 export const IGNORE_END = '# <<< AI Harness'
@@ -45,10 +46,12 @@ export async function updateGitignore(
 
   if (start === -1 || end === -1) {
     // marcador sem par: não mexer
-    if (!opts.create || start !== -1) return 'skipped'
+    // instalação antiga atualizada só com `sync` também ganha o bloco
+    const upgrade = lines.includes(LEGACY_HEADER)
+    if ((!opts.create && !upgrade) || start !== -1) return 'skipped'
     const block = [IGNORE_START, ...wanted, IGNORE_END].join(eol) + eol
     const gap = current === '' ? '' : current.endsWith('\n') ? eol : eol + eol
-    if (!opts.dryRun) await writeFile(path, current + gap + block, 'utf-8')
+    if (!opts.dryRun) await safeWrite(path, current + gap + block, { root })
     return current === '' ? 'created' : 'updated'
   }
 
@@ -56,7 +59,7 @@ export async function updateGitignore(
   const missing = wanted.filter(l => !present.has(l))
   if (!missing.length) return 'unchanged'
   lines.splice(end, 0, ...missing)
-  if (!opts.dryRun) await writeFile(path, lines.join(eol), 'utf-8')
+  if (!opts.dryRun) await safeWrite(path, lines.join(eol), { root })
   return 'updated'
 }
 
@@ -97,6 +100,8 @@ export async function legacyIgnoreWarnings(root: string, writer: OutputWriter): 
   for (const target of ['.claude/skills', '.cursor/skills', '.github/skills']) {
     if (!lines.includes(target)) continue
     const dir = resolve(root, target)
+    // link antigo de pasta inteira: o conteúdo é do harness
+    if ((await lstat(dir).catch(() => null))?.isSymbolicLink()) continue
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
     // pasta real do próprio projeto (link antigo de pasta inteira não lista como tal)
     const mine = entries.some(

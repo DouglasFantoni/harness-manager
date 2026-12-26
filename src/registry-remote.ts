@@ -203,6 +203,20 @@ export interface AuthOptions {
 }
 
 const FETCH_TIMEOUT_MS = 30_000
+const MAX_BYTES = 1_000_000
+
+/**
+ * `token_env` vem do config do projeto, que pode ser de outra pessoa: sem este
+ * filtro ele mandaria qualquer segredo do ambiente para o host que escolher.
+ */
+function allowedTokenEnv(name: string): boolean {
+  const allowed = (process.env.HARNESS_ALLOWED_TOKEN_ENVS ?? '').split(',').map(s => s.trim())
+  if (name.startsWith('HARNESS_') || allowed.includes(name)) return true
+  console.warn(
+    `⚠️  token_env "${name}" ignorado: use um nome começado por HARNESS_ ou declare-o em HARNESS_ALLOWED_TOKEN_ENVS`,
+  )
+  return false
+}
 
 /** Cada token só vai para o seu destino, e apenas por HTTPS. */
 export function resolveAuthToken(url: string, opts: AuthOptions): string | undefined {
@@ -218,7 +232,7 @@ export function resolveAuthToken(url: string, opts: AuthOptions): string | undef
   const under = (bases: Array<string | undefined>) => bases.some(b => b && isUnderBase(url, b))
 
   const scope = opts.scope ? config.scopes?.[opts.scope] : undefined
-  if (scope?.token_env && process.env[scope.token_env] &&
+  if (scope?.token_env && process.env[scope.token_env] && allowedTokenEnv(scope.token_env) &&
       under([scope.skills_base_url, scope.rules_base_url])) {
     return process.env[scope.token_env]
   }
@@ -286,7 +300,12 @@ export async function fetchRegistryText(url: string, opts: AuthOptions): Promise
           : ''
       throw new Error(`HTTP ${res.status} — ${current}${hint}`)
     }
-    return res.text()
+    const body = await res.text()
+    if (body.length > MAX_BYTES) throw new Error(`Resposta grande demais — ${current}`)
+    if (!body.trim() || /^\s*<(!doctype|html)/i.test(body)) {
+      throw new Error(`Resposta vazia ou em HTML, nada foi alterado — ${current}`)
+    }
+    return body
   }
   throw new Error(`Redirecionamentos demais — ${url}`)
 }

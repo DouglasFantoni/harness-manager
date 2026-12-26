@@ -1,4 +1,4 @@
-import matter from 'gray-matter'
+import { matter } from './frontmatter.js'
 
 /**
  * Frontmatter `name`/`description` de um SKILL.md: é o que as ferramentas leem
@@ -15,8 +15,7 @@ export function frontmatterBlock(content: string): string {
 export function splitFrontmatter(content: string): { data: Record<string, unknown>; body: string } {
   if (!frontmatterBlock(content)) return { data: {}, body: content }
   try {
-    // o objeto de opções desliga o cache do gray-matter, que esconde o erro de YAML
-    const parsed = matter(content, {})
+    const parsed = matter(content)
     return { data: parsed.data, body: parsed.content }
   } catch {
     return { data: {}, body: content }

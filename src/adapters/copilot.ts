@@ -1,5 +1,5 @@
 import { readFile } from 'fs/promises'
-import matter from 'gray-matter'
+import { matter } from '../frontmatter.js'
 import { resolve } from 'path'
 import { DEFAULT_COPILOT_MIRROR_ROOT } from '../config.js'
 import { countEntries } from '../content-status.js'

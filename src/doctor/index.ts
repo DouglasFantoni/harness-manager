@@ -110,26 +110,43 @@ export async function diagnose(): Promise<DoctorReport> {
       return null
     })
 
-  findings.push(
-    ...(await checkRegistryUrls(root, config)),
-    ...checkTools(config),
-    ...(await checkMissingFiles(root, config)),
-    ...(await checkProjectPaths(root, project)),
-    ...(await checkContextImport(root, config)),
-    ...(await checkLinks(root, config, plan)),
-    ...(await checkKnowledge(root)),
-  )
+  const run = async (name: string, check: () => Finding[] | Promise<Finding[]>) => {
+    try {
+      findings.push(...(await check()))
+    } catch (err) {
+      findings.push({
+        id: 'check-failed',
+        severity: 'error',
+        message: `A verificação "${name}" falhou: ${(err as Error).message}`,
+        fix: 'Confira o formato dos arquivos em .harness/; se estiver certo, é um bug do harness',
+      })
+    }
+  }
+
+  await run('registry', () => checkRegistryUrls(root, config))
+  await run('ferramentas', () => checkTools(config))
+  await run('arquivos registrados', () => checkMissingFiles(root, config))
+  await run('caminhos do projeto', () => checkProjectPaths(root, project))
+  await run('import do contexto', () => checkContextImport(root, config))
+  await run('links', () => checkLinks(root, config, plan))
+  await run('conhecimento', () => checkKnowledge(root))
   if (plan) {
-    findings.push(
-      ...(await checkSyncPlan(root, plan, owned)),
-      ...(await checkLeftovers(root, config, plan, owned)),
-      ...(await quiet(() => checkBudget(config, plan))),
-    )
+    await run('plano do sync', () => quiet(() => checkSyncPlan(root, plan, owned)))
+    await run('sobras', () => quiet(() => checkLeftovers(root, config, plan, owned)))
+    await run('orçamento', () => quiet(() => checkBudget(config, plan)))
   }
   return toReport(findings)
 }
 
-function toReport(findings: Finding[]): DoctorReport {
+function toReport(all: Finding[]): DoctorReport {
+  // o mesmo id vindo de duas verificações vira um achado só
+  const byId = new Map<string, Finding>()
+  for (const f of all) {
+    const same = f.id === 'check-failed' ? undefined : byId.get(f.id)
+    if (same?.paths && f.paths) same.paths = [...new Set([...same.paths, ...f.paths])].sort()
+    else byId.set(f.id === 'check-failed' ? `${f.id}:${f.message}` : f.id, { ...f })
+  }
+  const findings = [...byId.values()]
   const count = (s: Severity) => findings.filter(f => f.severity === s).length
   return {
     ok: count('error') === 0,
