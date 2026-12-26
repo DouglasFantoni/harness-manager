@@ -1,6 +1,6 @@
 import { access, mkdir, readFile, readdir, writeFile } from 'fs/promises'
-import matter from 'gray-matter'
-import { resolve } from 'path'
+import { matter } from '../frontmatter.js'
+import { basename, resolve } from 'path'
 import type { Proposal, ProposalMeta, ProposalStatus, ProposalType } from '../types.js'
 import { todayIso } from './config.js'
 import { proposedDir } from './paths.js'
@@ -11,6 +11,7 @@ import {
     slugifyTitle,
     targetAbsolutePath,
 } from './proposal-rules.js'
+import { safeWrite } from '../safe-write.js'
 
 export interface ProposalFile {
   id: string
@@ -82,7 +83,7 @@ function validateProposalMeta(data: Record<string, unknown>, filename: string): 
 
 export async function readProposalFile(filePath: string): Promise<Proposal> {
   const raw = await readFile(filePath, 'utf-8')
-  const filename = filePath.split('/').pop() ?? 'proposal.md'
+  const filename = basename(filePath)
   return parseProposalContent(raw, filename, filePath)
 }
 
@@ -162,7 +163,7 @@ export async function createProposal(input: CreateProposalInput): Promise<Propos
   }
 
   const path = resolve(proposedDir(), filename)
-  await writeFile(path, formatProposalFile(meta, input.body.trim()), 'utf-8')
+  await safeWrite(path, formatProposalFile(meta, input.body.trim()))
   return readProposalFile(path)
 }
 
@@ -188,7 +189,7 @@ export async function updateProposalStatus(
   patch: Partial<Pick<ProposalMeta, 'status' | 'applied_at' | 'rejected_at' | 'reject_reason'>>,
 ): Promise<Proposal> {
   const meta: ProposalMeta = { ...proposal.meta, ...patch }
-  await writeFile(proposal.path, formatProposalFile(meta, proposal.body), 'utf-8')
+  await safeWrite(proposal.path, formatProposalFile(meta, proposal.body))
   return readProposalFile(proposal.path)
 }
 

@@ -47,7 +47,8 @@
     ],
     "never_load": [
       "evolution/",
-      "adapters/"
+      "adapters/",
+      "commands/generated/"
     ]
   },
   "evolution": {

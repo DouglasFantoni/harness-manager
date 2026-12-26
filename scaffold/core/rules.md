@@ -1,7 +1,8 @@
 # Regras Globais
 
 > Estas regras são inegociáveis e se aplicam a qualquer task, em qualquer domínio.
-> Edição: somente humanos. A IA nunca altera este arquivo.
+> Edição: humanos. A IA só altera este arquivo no setup inicial (`/setup`),
+> acrescentando ao que existe, mostrando o diff e com aprovação.
 
 ## Comportamento geral
 

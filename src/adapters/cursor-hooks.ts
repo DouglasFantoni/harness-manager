@@ -1,7 +1,9 @@
-import { mkdir, readFile, writeFile } from 'fs/promises'
-import matter from 'gray-matter'
+import { readFile } from 'fs/promises'
+import { matter } from '../frontmatter.js'
 import { resolve } from 'path'
-import type { HookMeta } from '../types.js'
+import { resolvePlaceholders } from '../resolver.js'
+import { OutputWriter, withWriter } from '../safe-write.js'
+import type { HookMeta, ProjectDetails } from '../types.js'
 
 /** Harness hook name → Cursor hook events (prompt-based bridge). */
 export const HARNESS_HOOK_CURSOR_MAP: Record<
@@ -38,7 +40,8 @@ export async function readHarnessHookBody(
 ): Promise<string | null> {
   const raw = await readFile(resolve(harnessRoot, 'hooks', hook.file), 'utf-8').catch(() => null)
   if (!raw) return null
-  const { content } = matter(raw)
+  // CRLF (autocrlf no Windows) vazaria como \r\n para o hooks.json versionado
+  const { content } = matter(raw.replace(/\r\n/g, '\n'))
   return content.trim()
 }
 
@@ -99,25 +102,49 @@ export function mergeCursorHooksFile(
   existing: CursorHooksFile | null,
   harness: CursorHooksFile,
 ): CursorHooksFile {
-  const merged: CursorHooksFile = {
-    version: existing?.version ?? harness.version,
-    hooks: { ...(existing?.hooks ?? {}) },
-  }
+  const isHarness = (d: CursorHookDefinition) => Boolean(d && typeof d === 'object' && d._harness)
+  const hooks: CursorHooksFile['hooks'] = {}
 
+  // tira as entradas do harness de todos os eventos antes de inserir as novas
+  for (const [event, defs] of Object.entries(existing?.hooks ?? {})) {
+    const kept = defs.filter(d => !isHarness(d))
+    if (kept.length || kept.length === defs.length) hooks[event] = kept
+  }
   for (const [event, defs] of Object.entries(harness.hooks)) {
-    const kept = (merged.hooks[event] ?? []).filter(
-      d => !('_harness' in d && (d as CursorHookDefinition)._harness),
-    )
-    merged.hooks[event] = [...kept, ...defs]
+    hooks[event] = [...(hooks[event] ?? []), ...defs]
   }
 
-  return merged
+  // chaves extras no topo do arquivo são preservadas
+  return { ...(existing ?? {}), version: existing?.version ?? harness.version, hooks }
+}
+
+/** null = não existe; 'invalid' = existe mas não dá para mesclar. */
+async function readHooksFile(path: string): Promise<CursorHooksFile | null | 'invalid'> {
+  let raw: string
+  try {
+    raw = await readFile(path, 'utf-8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw err
+  }
+  try {
+    const parsed = JSON.parse(raw)
+    const isObject = (v: unknown) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
+    if (!isObject(parsed)) return 'invalid'
+    if (parsed.hooks !== undefined && !isObject(parsed.hooks)) return 'invalid'
+    if (!Object.values(parsed.hooks ?? {}).every(Array.isArray)) return 'invalid'
+    return parsed as CursorHooksFile
+  } catch {
+    return 'invalid'
+  }
 }
 
 export async function generateCursorHooks(opts: {
   projectRoot: string
   harnessHooks: HookMeta[]
   dryRun: boolean
+  writer?: OutputWriter
+  project?: ProjectDetails
 }): Promise<string[]> {
   const harnessRoot = resolve(opts.projectRoot, '.harness')
   const hooksJsonPath = resolve(opts.projectRoot, '.cursor/hooks.json')
@@ -127,36 +154,42 @@ export async function generateCursorHooks(opts: {
   const bodies = new Map<string, string>()
   for (const hook of opts.harnessHooks) {
     const body = await readHarnessHookBody(harnessRoot, hook)
-    if (body) bodies.set(hook.name, body)
+    if (!body) continue
+    bodies.set(hook.name, opts.project
+      ? resolvePlaceholders(body, opts.project, { missing: 'label' })
+      : body)
   }
 
   const harnessHooks = buildHarnessHooksFromRegistry(opts.harnessHooks, bodies)
 
-  let existing: CursorHooksFile | null = null
-  try {
-    const raw = await readFile(hooksJsonPath, 'utf-8')
-    existing = JSON.parse(raw) as CursorHooksFile
-  } catch {
-    /* no existing hooks.json */
-  }
-
-  const merged = mergeCursorHooksFile(existing, harnessHooks)
-
-  if (!opts.dryRun) {
-    await mkdir(resolve(hooksJsonPath, '..'), { recursive: true })
-    await mkdir(promptsDir, { recursive: true })
-
+  await withWriter(opts.projectRoot, opts.dryRun, opts.writer, async out => {
     for (const [name, body] of bodies) {
       const promptPath = resolve(promptsDir, `${name}.md`)
       const doc = `# Harness hook: ${name}\n\n> Mirror for debugging. Canonical source: \`.harness/hooks/${name}.md\`\n\n${body}\n`
-      await writeFile(promptPath, doc, 'utf-8')
+      await out.writeFile(promptPath, doc, {
+        isLegacy: s => s.includes('> Mirror for debugging. Canonical source:'),
+      })
       outFiles.push(promptPath)
     }
+    await out.removeStale(promptsDir, new Set(outFiles))
 
-    await writeFile(hooksJsonPath, JSON.stringify(merged, null, 2) + '\n', 'utf-8')
+    const existing = await readHooksFile(hooksJsonPath)
+    if (existing === 'invalid') {
+      out.results.push({
+        path: hooksJsonPath,
+        status: 'conflict',
+        reason: 'JSON inválido — corrija ou remova o arquivo',
+      })
+    } else {
+      const merged = mergeCursorHooksFile(existing, harnessHooks)
+      // compara o JSON, não o texto, para não reformatar o arquivo da pessoa
+      if (!existing || JSON.stringify(existing) !== JSON.stringify(merged)) {
+        await out.writeMerged(hooksJsonPath, JSON.stringify(merged, null, 2) + '\n')
+      }
+    }
 
     const readmePath = resolve(opts.projectRoot, '.cursor/hooks/README.md')
-    await writeFile(
+    await out.writeFile(
       readmePath,
       [
         '# Cursor hooks (Harness)',
@@ -168,10 +201,10 @@ export async function generateCursorHooks(opts: {
         'See also `.harness/hooks/_index.md` and `MCP-RECOMMENDED.md` for MCP setup.',
         '',
       ].join('\n'),
-      'utf-8',
+      { isLegacy: s => s.startsWith('# Cursor hooks (Harness)') },
     )
     outFiles.push(readmePath)
-  }
+  })
 
   return outFiles
 }

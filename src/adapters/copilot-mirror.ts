@@ -1,8 +1,11 @@
-import { mkdir, readdir, readFile, rm, writeFile } from 'fs/promises'
-import matter from 'gray-matter'
+import { readdir, readFile } from 'fs/promises'
+import { matter } from '../frontmatter.js'
 import { resolve } from 'path'
+import { resolvePlaceholders } from '../resolver.js'
+import { escapesProject, OutputWriter, withWriter } from '../safe-write.js'
 import { minify } from '../skill-minifier.js'
-import type { HookMeta, SkillMeta } from '../types.js'
+import type { HookMeta, ProjectDetails, SkillMeta } from '../types.js'
+import { mirrorRootProblem } from './mirror-guard.js'
 
 export const DEFAULT_COPILOT_MIRROR_ROOT = '.github/harness'
 
@@ -17,78 +20,95 @@ export async function mirrorHarnessForCopilot(opts: {
   skills: SkillMeta[]
   hooks: HookMeta[]
   dryRun: boolean
+  writer?: OutputWriter
+  project?: ProjectDetails
 }): Promise<string[]> {
   const { projectRoot, dryRun, mirrorRootRel } = opts
   const harness = resolve(projectRoot, '.harness')
   const mirrorBase = resolve(projectRoot, mirrorRootRel.trim().replace(/\/+$/, ''))
   const outFiles: string[] = []
 
-  const record = async (dest: string, content: string) => {
-    outFiles.push(dest)
-    if (!dryRun) {
-      await mkdir(resolve(dest, '..'), { recursive: true })
-      await writeFile(dest, content, 'utf-8')
+  const problem = await mirrorRootProblem(projectRoot, mirrorBase)
+  if (problem) {
+    console.warn(`⚠️  ${problem}`)
+    return outFiles
+  }
+
+  return withWriter(projectRoot, dryRun, opts.writer, async out => {
+    const isDefault = mirrorBase === resolve(projectRoot, DEFAULT_COPILOT_MIRROR_ROOT)
+    const isLegacy = (existing: string) =>
+      isDefault || existing.includes('> Compact mirror — source:')
+
+    const record = async (dest: string, content: string) => {
+      outFiles.push(dest)
+      const text = opts.project
+        ? resolvePlaceholders(content, opts.project, { missing: 'label' })
+        : content
+      await out.writeFile(dest, text, { isLegacy })
     }
-  }
 
-  if (!dryRun) {
-    await rm(mirrorBase, { recursive: true, force: true })
-  }
+    // Skills: one flat file per domain (minified)
+    const skillsDir = resolve(harness, 'skills')
+    let skillDirs: string[] = []
+    try {
+      const entries = await readdir(skillsDir, { withFileTypes: true })
+      skillDirs = entries
+        .filter(e => e.isDirectory() && !e.name.startsWith('_'))
+        .map(e => e.name)
+    } catch {
+      /* missing */
+    }
 
-  // Skills: one flat file per domain (minified)
-  const skillsDir = resolve(harness, 'skills')
-  let skillDirs: string[] = []
-  try {
-    const entries = await readdir(skillsDir, { withFileTypes: true })
-    skillDirs = entries
-      .filter(e => e.isDirectory() && !e.name.startsWith('_'))
-      .map(e => e.name)
-  } catch {
-    /* missing */
-  }
+    for (const domain of skillDirs) {
+      const skillMd = resolve(skillsDir, domain, 'SKILL.md')
+      const minMd = resolve(skillsDir, domain, 'SKILL.min.md')
+      if (await escapesProject(skillMd, projectRoot) || await escapesProject(minMd, projectRoot)) {
+        console.warn(`⚠️  skills/${domain}: link para fora do projeto — não copiado`)
+        continue
+      }
+      // `out.read`: no dry-run, a versão minificada é a que o sync gravaria
+      const raw = (await out.read(minMd)) || (await readFile(skillMd, 'utf-8').catch(() => null))
+      if (!raw) continue
 
-  for (const domain of skillDirs) {
-    const skillMd = resolve(skillsDir, domain, 'SKILL.md')
-    const minMd = resolve(skillsDir, domain, 'SKILL.min.md')
-    let raw = await readFile(minMd, 'utf-8').catch(() => null)
-    if (!raw) raw = await readFile(skillMd, 'utf-8').catch(() => null)
-    if (!raw) continue
+      const { content } = matter(raw)
+      const compact = minify(content)
+      const dest = resolve(mirrorBase, 'skills', `${domain}.md`)
+      const wrapped = `# Skill: ${domain}\n\n> Compact mirror — source: \`.harness/skills/${domain}/SKILL.md\`\n\n${compact}`
+      await record(dest, wrapped)
+    }
 
-    const { content } = matter(raw)
-    const compact = minify(content)
-    const dest = resolve(mirrorBase, 'skills', `${domain}.md`)
-    const wrapped = `# Skill: ${domain}\n\n> Compact mirror — source: \`.harness/skills/${domain}/SKILL.md\`\n\n${compact}`
-    await record(dest, wrapped)
-  }
+    // Hooks: one file per hook (minified body)
+    for (const hook of opts.hooks.filter(h => !h.name.startsWith('_'))) {
+      const hookPath = resolve(harness, 'hooks', hook.file)
+      if (await escapesProject(hookPath, projectRoot)) continue
+      const raw = await readFile(hookPath, 'utf-8').catch(() => null)
+      if (!raw) continue
+      const { content } = matter(raw)
+      const compact = minify(content)
+      const dest = resolve(mirrorBase, 'hooks', `${hook.name}.md`)
+      const wrapped = `# Hook: ${hook.name}\n\n> Compact mirror — source: \`.harness/hooks/${hook.file}\`\n\n${compact}`
+      await record(dest, wrapped)
+    }
 
-  // Hooks: one file per hook (minified body)
-  for (const hook of opts.hooks) {
-    const raw = await readFile(resolve(harness, 'hooks', hook.file), 'utf-8').catch(() => null)
-    if (!raw) continue
-    const { content } = matter(raw)
-    const compact = minify(content)
-    const dest = resolve(mirrorBase, 'hooks', `${hook.name}.md`)
-    const wrapped = `# Hook: ${hook.name}\n\n> Compact mirror — source: \`.harness/hooks/${hook.file}\`\n\n${compact}`
-    await record(dest, wrapped)
-  }
+    const readme = resolve(mirrorBase, 'README.md')
+    await record(
+      readme,
+      [
+        '# Harness mirror for GitHub Copilot',
+        '',
+        'Generated by `harness sync`. Do not edit — change `.harness/` and re-sync.',
+        '',
+        '- `skills/` — minified domain skills',
+        '- `hooks/` — minified behavioral hooks',
+        '',
+        'Referenced from `.github/copilot-instructions.md`.',
+        '',
+      ].join('\n'),
+    )
 
-  const readme = resolve(mirrorBase, 'README.md')
-  await record(
-    readme,
-    [
-      '# Harness mirror for GitHub Copilot',
-      '',
-      'Generated by `harness sync`. Do not edit — change `.harness/` and re-sync.',
-      '',
-      '- `skills/` — minified domain skills',
-      '- `hooks/` — minified behavioral hooks',
-      '',
-      'Referenced from `.github/copilot-instructions.md`.',
-      '',
-    ].join('\n'),
-  )
-
-  return outFiles
+    await out.removeStale(mirrorBase, new Set(outFiles))
+    return outFiles
+  })
 }
 
 export function buildCopilotSkillsIndex(

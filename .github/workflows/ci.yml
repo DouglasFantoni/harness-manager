@@ -3,13 +3,23 @@ name: CI
 on:
   push:
     branches: [main]
+  # sem filtro de branch: PRs empilhados (base diferente de main) também rodam
   pull_request:
-    branches: [main]
 
 jobs:
   ci:
-    name: Typecheck & Build
-    runs-on: ubuntu-latest
+    name: Typecheck & Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    # no Windows o bash é o Git Bash: os smoke tests são os mesmos nos dois
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Checkout
@@ -26,6 +36,9 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+      - name: Test
+        run: npm test
 
       - name: Build
         run: npm run build
@@ -56,3 +69,23 @@ jobs:
           }
           EOF
           cd /tmp/smoke && node $GITHUB_WORKSPACE/dist/cli.js sync --dry-run
+
+      - name: Smoke test — init e sync preservam arquivos do projeto
+        run: |
+          mkdir -p /tmp/keep/.claude/skills/mine && cd /tmp/keep
+          echo '# minhas instrucoes' > CLAUDE.md
+          echo 'minha skill' > .claude/skills/mine/SKILL.md
+          node $GITHUB_WORKSPACE/dist/cli.js init
+          node $GITHUB_WORKSPACE/dist/cli.js sync
+          grep -q '# minhas instrucoes' CLAUDE.md
+          grep -qx 'minha skill' .claude/skills/mine/SKILL.md
+
+      - name: Smoke test — pacote kit-harness instala os dois binários
+        run: |
+          npm pack
+          npm install -g --prefix /tmp/kit ./kit-harness-*.tgz
+          # no Windows o npm põe os binários na raiz do prefix, sem bin/
+          bin=/tmp/kit/bin
+          if [ "$RUNNER_OS" = Windows ]; then bin=/tmp/kit; fi
+          "$bin/kit-harness" --help > /dev/null
+          "$bin/harness" --help > /dev/null

@@ -1,8 +1,14 @@
-import { cp, writeFile, readFile, access } from 'fs/promises'
-import { resolve, dirname } from 'path'
+import { writeFile, readFile, access } from 'fs/promises'
+import { resolve, dirname, relative } from 'path'
 import { fileURLToPath } from 'url'
+import { assertKnownFlags } from '../cli-args.js'
 import { detectProject } from '../detector/index.js'
-import { linkSkills } from '../skills-link.js'
+import { updateGitignore } from '../gitignore.js'
+import { OutputWriter } from '../safe-write.js'
+import { copyScaffold } from '../scaffold-copy.js'
+import { warnThirdPartyHarnessDep } from '../package-check.js'
+import { linkIgnoreEntries, linkSkills, printLinkResults } from '../skills-link.js'
+import { safeWrite } from '../safe-write.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const SCAFFOLD = resolve(__dirname, '../../scaffold')
@@ -16,6 +22,7 @@ function getRoot() { return process.cwd() }
 function harnessDir() { return resolve(getRoot(), '.harness') }
 
 export async function runInit(args: string[]): Promise<void> {
+  assertKnownFlags(args, ['--force'])
   const force = args.includes('--force')
 
   console.log('🪢  AI Harness — init\n')
@@ -24,8 +31,10 @@ export async function runInit(args: string[]): Promise<void> {
   const alreadyExists = await fileExists(harnessDir())
   if (alreadyExists && !force) {
     console.log('⚠️  .harness/ já existe neste projeto.')
-    console.log('   Use --force para reinicializar (atenção: sobrescreve arquivos do scaffold).')
+    console.log('   Use --force para atualizar os arquivos do scaffold (com backup).')
+    console.log('   core/, memory/, evolution/, specs/ e a configuração são preservados.')
     console.log('   Para apenas regenerar adapters: harness sync\n')
+    await warnThirdPartyHarnessDep(getRoot())
     return
   }
 
@@ -36,15 +45,19 @@ export async function runInit(args: string[]): Promise<void> {
     throw new Error(`Scaffold não encontrado em: ${SCAFFOLD}`)
   }
 
-  await cp(SCAFFOLD, harnessDir(), {
-    recursive: true,
-    force,
-    filter: (src) => !src.endsWith('project-details.json'),
-  })
-  console.log('   ✅ Estrutura base criada\n')
+  const writer = await OutputWriter.open(getRoot(), { dryRun: false })
+  const copied = await copyScaffold(SCAFFOLD, harnessDir(), writer)
+  await writer.save()
+  console.log('   ✅ Estrutura base criada')
+  if (alreadyExists) {
+    copied.updated.forEach(f => console.log(`   atualizado: .harness/${f}`))
+    copied.preserved.forEach(f => console.log(`   preservado: .harness/${f}`))
+    if (copied.backupDir) console.log(`   cópia de segurança em ${relative(getRoot(), copied.backupDir)}`)
+  }
+  console.log()
 
   // 3. Cria symlinks (ou cópias no Windows) para as ferramentas de AI
-  await runSkillsLink()
+  const ignoreEntries = await runSkillsLink()
 
   // 4. Detecta o projeto e gera project-details.json
   const detailsPath = resolve(harnessDir(), 'project-details.json')
@@ -54,11 +67,10 @@ export async function runInit(args: string[]): Promise<void> {
     console.log('🔍 Detectando projeto...')
     const { details, reviewHints } = await detectProject()
 
-    await writeFile(detailsPath, JSON.stringify(details, null, 2), 'utf-8')
+    await safeWrite(detailsPath, JSON.stringify(details, null, 2))
     console.log(`   ✅ ${link('.harness/project-details.json', detailsPath)} gerado\n`)
 
-    await patchPackageJson()
-    await patchGitignore()
+    await patchGitignore(ignoreEntries)
 
     console.log('─────────────────────────────────────────')
     console.log(`⚠️  REVISE ${link('.harness/project-details.json', detailsPath)} antes de continuar:\n`)
@@ -67,7 +79,7 @@ export async function runInit(args: string[]): Promise<void> {
     console.log('   1. Revise .harness/project-details.json')
     console.log('   2. Use a IA para popular o harness automaticamente:')
     console.log('      → Abra o Claude Code ou Cursor em modo agente')
-    console.log('      → Digite: /setup')
+    console.log('      → Digite: /harness:setup (no Cursor, peça para executar o fluxo /setup)')
     console.log('      → A IA orquestra tudo: glossário, regras, armadilhas e skills')
     console.log('\n   Ou enriqueça manualmente passo a passo:')
     console.log('      harness prompt init-enrich')
@@ -77,10 +89,12 @@ export async function runInit(args: string[]): Promise<void> {
     console.log('─────────────────────────────────────────\n')
   } else {
     console.log('ℹ️  project-details.json já existe — mantido sem alterações\n')
-    await patchPackageJson()
-    await patchGitignore()
+    await patchGitignore(ignoreEntries)
     console.log('✅ Pronto. Rode: harness sync\n')
   }
+
+  console.log('💡 Atalho opcional no package.json: "harness:sync": "harness sync"\n')
+  await warnThirdPartyHarnessDep(getRoot())
 
   // 5. Dica de performance
   console.log('⚡ Dicas de performance: https://github.com/DouglasFantoni/harness-manager/blob/main/PERFORMANCE.md\n')
@@ -88,17 +102,18 @@ export async function runInit(args: string[]): Promise<void> {
 
 // ─── Skills Link ─────────────────────────────────────────────────────────────
 
-async function runSkillsLink(): Promise<void> {
+async function runSkillsLink(): Promise<string[]> {
   // Read skills config from the scaffold that was just copied
   const configPath = resolve(harnessDir(), 'harness.config.json')
   let skillsSource = '.harness/skills'
   let skillsTargets = ['.claude/skills', '.cursor/skills', '.github/skills']
 
   try {
-    const raw = await readFile(configPath, 'utf-8')
-    const config = JSON.parse(raw)
-    if (config.skills?.source) skillsSource = config.skills.source
-    if (Array.isArray(config.skills?.targets)) skillsTargets = config.skills.targets
+    const config = JSON.parse(await readFile(configPath, 'utf-8'))
+    // config própria sem a chave `skills`: o projeto não quer links
+    if (!config.skills) return []
+    if (config.skills.source) skillsSource = config.skills.source
+    if (Array.isArray(config.skills.targets)) skillsTargets = config.skills.targets
   } catch {
     // use defaults if config not readable yet
   }
@@ -110,94 +125,17 @@ async function runSkillsLink(): Promise<void> {
     dryRun: false,
   })
 
-  const strategyLabel = results[0]?.strategy ?? 'symlink'
-  console.log(`🔗 Skills vinculadas (${strategyLabel}):`)
-  for (const r of results) {
-    const targetRel = r.target.replace(getRoot() + '/', '')
-    const actionLabel = r.action === 'replaced' ? 'atualizado' : 'criado'
-    console.log(`   → ${targetRel} [${actionLabel}]`)
-  }
-  console.log()
+  printLinkResults(getRoot(), results, false)
+  return linkIgnoreEntries(getRoot(), results)
 }
 
 // ─── Patches ─────────────────────────────────────────────────────────────────
 
-async function patchPackageJson(): Promise<void> {
-  const pkgPath = resolve(getRoot(), 'package.json')
-
-  let pkg: Record<string, unknown>
-  try {
-    pkg = JSON.parse(await readFile(pkgPath, 'utf-8'))
-  } catch {
-    console.warn('⚠️  package.json não encontrado — pulando patch')
-    return
-  }
-
-  const scripts = (pkg.scripts ?? {}) as Record<string, string>
-  const devDeps = (pkg.devDependencies ?? {}) as Record<string, string>
-
-  let changed = false
-
-  if (!('@ai-harness/cli' in devDeps) && !('@ai-harness/sync' in devDeps)) {
-    devDeps['@ai-harness/cli'] = 'latest'
-    pkg.devDependencies = devDeps
-    changed = true
-  }
-
-  if (!scripts['harness:sync']) {
-    scripts['harness:sync'] = 'harness sync'
-    pkg.scripts = scripts
-    changed = true
-  }
-
-  if (!scripts['harness:init']) {
-    scripts['harness:init'] = 'harness init'
-    pkg.scripts = scripts
-    changed = true
-  }
-
-  if (changed) {
-    await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf-8')
-    console.log(`   ✅ ${link('package.json', pkgPath)} atualizado`)
-  } else {
-    console.log(`   ✅ ${link('package.json', pkgPath)} já configurado`)
-  }
-}
-
-async function patchGitignore(): Promise<void> {
-  const gitignorePath = resolve(getRoot(), '.gitignore')
-
-  const block = `
-# AI Harness — gerado pelo sync
-.harness/skills/**/SKILL.min.md
-.harness/skills/_index.md
-.harness/commands/_index.md
-.harness/hooks/_index.md
-CLAUDE.md
-.cursor/rules/
-.harness/adapters/
-.harness/evolution/proposed/*
-!.harness/evolution/proposed/.gitkeep
-# AI Harness — skills links (gerados pelo harness init/sync)
-.claude/skills
-.cursor/skills
-.github/skills
-`
-
-  let current = ''
-  try {
-    current = await readFile(gitignorePath, 'utf-8')
-  } catch {
-    // arquivo não existe — vai criar
-  }
-
-  if (current.includes('AI Harness')) {
-    console.log(`   ✅ ${link('.gitignore', gitignorePath)} já configurado`)
-    return
-  }
-
-  await writeFile(gitignorePath, current + block, 'utf-8')
-  console.log(`   ✅ ${link('.gitignore', gitignorePath)} atualizado`)
+async function patchGitignore(entries: string[]): Promise<void> {
+  const path = resolve(getRoot(), '.gitignore')
+  const status = await updateGitignore(getRoot(), entries, { create: true, dryRun: false })
+  const label = status === 'unchanged' || status === 'skipped' ? 'já configurado' : 'atualizado'
+  console.log(`   ✅ ${link('.gitignore', path)} ${label}`)
 }
 
 async function fileExists(path: string): Promise<boolean> {

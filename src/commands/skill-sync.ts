@@ -1,22 +1,31 @@
-import { access, mkdir, readFile, writeFile } from 'fs/promises'
+import { access, readFile } from 'fs/promises'
 import { resolve } from 'path'
 import {
     compareSemver,
     fetchRegistryText,
     formatSemverWarning,
     loadRegistryConfig,
+    assertSafeLocalName,
     localInstallName,
     parsePackageRef,
     resolveSkillChangelogUrl,
     resolveSkillUrl,
-    scopeTokenEnv,
 } from '../registry-remote.js'
+import {
+    backupNotice,
+    CUSTOM_END,
+    CUSTOM_START,
+    extractMeta,
+    extractVersion,
+    injectLocalMeta,
+    sameIgnoringSyncDate,
+    writeRemoteItem,
+} from '../remote-meta.js'
+import { OutputWriter, withWriter } from '../safe-write.js'
+import { assertKnownFlags } from '../cli-args.js'
 
 function harnessDir() { return resolve(process.cwd(), '.harness') }
 function skillsDir() { return resolve(harnessDir(), 'skills') }
-
-const CUSTOM_START = '<!-- HARNESS:CUSTOM:START -->'
-const CUSTOM_END   = '<!-- HARNESS:CUSTOM:END -->'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -34,24 +43,26 @@ interface SyncResult {
   fromVersion?: string
   toVersion?: string
   error?: string
+  backup?: string
   breaking?: boolean
 }
 
 // ─── Comandos públicos ────────────────────────────────────────────────────────
 
 export async function runSkillSync(args: string[]): Promise<void> {
+  assertKnownFlags(args.filter(a => a.startsWith('--')), ['--dry-run', '--check'])
   const dryRun  = args.includes('--dry-run')
   const check   = args.includes('--check')
   const target  = args.find(a => !a.startsWith('--'))
+  if (target) assertSafeLocalName(target)
 
   if (check) {
     await checkUpdates(target)
     return
   }
 
-  const results = target
-    ? [await syncSkill(target, dryRun)]
-    : await syncAllSkills(dryRun)
+  const results = await withWriter(process.cwd(), dryRun, undefined, async out =>
+    target ? [await syncSkill(target, out, dryRun)] : syncAllSkills(out, dryRun))
 
   printSyncResults(results, dryRun)
 }
@@ -70,16 +81,17 @@ export async function runSkillAdd(args: string[]): Promise<void> {
   const registryConfig = await loadRegistryConfig()
   let ref: ReturnType<typeof parsePackageRef>
   let url: string
+  let installName: string
 
   try {
     ref = parsePackageRef(input)
     url = resolveSkillUrl(input, registryConfig)
+    installName = localInstallName(ref)
   } catch (err: unknown) {
     console.error(`❌ ${err instanceof Error ? err.message : String(err)}`)
     process.exit(1)
   }
 
-  const installName = localInstallName(ref)
   const destDir = resolve(skillsDir(), installName)
   const destPath = resolve(destDir, 'SKILL.md')
 
@@ -93,7 +105,7 @@ export async function runSkillAdd(args: string[]): Promise<void> {
 
   let remote: string
   try {
-    remote = await fetchRegistryText(url, { tokenEnv: scopeTokenEnv(ref, registryConfig) })
+    remote = await fetchRegistryText(url, { config: registryConfig, scope: ref.scope })
   } catch {
     console.error(`❌ Skill "${input}" não encontrada na registry.`)
     console.log(`   URL tentada: ${url}`)
@@ -109,8 +121,12 @@ export async function runSkillAdd(args: string[]): Promise<void> {
     registry_ref: ref.raw,
   })
 
-  await mkdir(destDir, { recursive: true })
-  await writeFile(destPath, withMeta, 'utf-8')
+  const written = await withWriter(process.cwd(), false, undefined, out =>
+    writeRemoteItem(out, destPath, withMeta))
+  if (written.status === 'conflict') {
+    console.error(`❌ Não instalado: ${written.reason}`)
+    process.exit(1)
+  }
 
   console.log(`✅ Skill instalada em .harness/skills/${installName}/SKILL.md`)
   console.log(`   Referência: ${ref.raw}`)
@@ -126,12 +142,12 @@ export async function runSkillAdd(args: string[]): Promise<void> {
 
 // ─── Lógica de sync ──────────────────────────────────────────────────────────
 
-async function syncAllSkills(dryRun: boolean): Promise<SyncResult[]> {
+async function syncAllSkills(out: OutputWriter, dryRun: boolean): Promise<SyncResult[]> {
   const dirs = await listSkillDirs()
-  return Promise.all(dirs.map(name => syncSkill(name, dryRun)))
+  return Promise.all(dirs.map(name => syncSkill(name, out, dryRun)))
 }
 
-async function syncSkill(name: string, dryRun: boolean): Promise<SyncResult> {
+async function syncSkill(name: string, out: OutputWriter, dryRun: boolean): Promise<SyncResult> {
   const skillPath = resolve(skillsDir(), name, 'SKILL.md')
 
   const local = await readFile(skillPath, 'utf-8').catch(() => null)
@@ -155,7 +171,8 @@ async function syncSkill(name: string, dryRun: boolean): Promise<SyncResult> {
   let remote: string
   try {
     remote = await fetchRegistryText(meta.source, {
-      tokenEnv: tokenEnvForSkillMeta(meta, registryConfig),
+      config: registryConfig,
+      scope: scopeOf(meta),
     })
   } catch (err: unknown) {
     return { skill: name, status: 'error', error: err instanceof Error ? err.message : String(err) }
@@ -169,19 +186,30 @@ async function syncSkill(name: string, dryRun: boolean): Promise<SyncResult> {
     return { skill: name, status: 'up-to-date', fromVersion: meta.version }
   }
 
+  if (!remoteVersion) {
+    const current = injectCustomBlock(local, extractCustomBlock(local))
+    if (sameIgnoringSyncDate(mergeSkill(local, remote, meta), current)) {
+      return { skill: name, status: 'up-to-date', fromVersion: meta.version ?? 'sem versão' }
+    }
+  }
+
   if (!dryRun) {
     const warning = formatSemverWarning(name, meta.version, remoteVersion, semver)
     if (warning) {
       console.log(warning)
       await logChangelogIfPresent(meta.source, registryConfig, meta)
     }
-    const merged = mergeSkill(local, remote, meta)
-    await writeFile(skillPath, merged, 'utf-8')
+  }
+
+  const written = await writeRemoteItem(out, skillPath, mergeSkill(local, remote, meta))
+  if (written.status === 'conflict') {
+    return { skill: name, status: 'error', error: written.reason }
   }
 
   return {
     skill: name,
     status: 'updated',
+    backup: written.backup,
     fromVersion: meta.version,
     toVersion: remoteVersion ?? undefined,
     breaking: semver.breaking,
@@ -193,11 +221,18 @@ async function checkUpdates(target?: string): Promise<void> {
   console.log('🔍 Verificando atualizações...\n')
 
   let hasUpdates = false
+  let failures = 0
 
   for (const name of dirs) {
     const skillPath = resolve(skillsDir(), name, 'SKILL.md')
     const local = await readFile(skillPath, 'utf-8').catch(() => null)
-    if (!local) continue
+    if (!local) {
+      if (target) {
+        console.log(`   ❌ ${name}: SKILL.md não encontrado`)
+        failures++
+      }
+      continue
+    }
 
     const meta = extractMeta(local)
     if (!meta.source) continue
@@ -209,7 +244,8 @@ async function checkUpdates(target?: string): Promise<void> {
     try {
       const registryConfig = await loadRegistryConfig()
       const remote = await fetchRegistryText(meta.source, {
-        tokenEnv: tokenEnvForSkillMeta(meta, registryConfig),
+        config: registryConfig,
+        scope: scopeOf(meta),
       })
       const remoteVersion = extractVersion(remote)
       const semver = compareSemver(meta.version, remoteVersion)
@@ -221,16 +257,15 @@ async function checkUpdates(target?: string): Promise<void> {
       } else {
         console.log(`   ✅ ${name}: atualizado (${meta.version ?? '?'})`)
       }
-    } catch {
-      console.log(`   ❌ ${name}: falha ao buscar source`)
+    } catch (err) {
+      console.log(`   ❌ ${name}: falha ao buscar source — ${(err as Error).message}`)
+      failures++
     }
   }
 
-  if (hasUpdates) {
-    console.log('\n   Para atualizar: harness skill-sync')
-  } else {
-    console.log('\n   Todas as skills estão atualizadas.')
-  }
+  if (hasUpdates) console.log('\n   Para atualizar: harness skill-sync')
+  if (failures) reportFailures(failures)
+  else if (!hasUpdates) console.log('\n   Todas as skills estão atualizadas.')
 }
 
 // ─── Merge ───────────────────────────────────────────────────────────────────
@@ -292,75 +327,6 @@ function injectCustomBlock(content: string, custom: string): string {
   return content.trimEnd() + section
 }
 
-// ─── Meta ────────────────────────────────────────────────────────────────────
-
-function extractMeta(content: string): SkillMeta {
-  const metaMatch = content.match(/```yaml\n([\s\S]*?)```/)
-  if (!metaMatch) return {}
-
-  const meta: SkillMeta = {}
-  const lines = metaMatch[1].split('\n')
-
-  for (const line of lines) {
-    const [key, ...rest] = line.split(':')
-    const value = rest.join(':').trim().replace(/['"]/g, '')
-
-    if (key?.trim() === 'source')        meta.source        = value
-    if (key?.trim() === 'version')       meta.version       = value
-    if (key?.trim() === 'synced_at')     meta.synced_at     = value
-    if (key?.trim() === 'registry_ref')  meta.registry_ref  = value
-    if (key?.trim() === 'sync')          meta.sync          = value !== 'false'
-  }
-
-  return meta
-}
-
-function extractVersion(content: string): string | null {
-  const match = content.match(/version:\s*["']?([^\s"'\n]+)["']?/)
-  return match?.[1] ?? null
-}
-
-/**
- * Injeta ou atualiza campos locais do Meta no conteúdo do SKILL.md.
- * Campos locais (source, sync, synced_at) são sempre do projeto local.
- * Campos remotos (version, domain, weight, etc.) vêm do remote.
- */
-function injectLocalMeta(content: string, localMeta: SkillMeta): string {
-  const metaMatch = content.match(/(```yaml\n)([\s\S]*?)(```)/)
-  if (!metaMatch) return content
-
-  const yamlBlock = metaMatch[2]
-  const lines = yamlBlock.split('\n').filter(l => l.trim())
-
-  // Remove campos locais que possam estar no remote (não devem sobrescrever)
-  const filtered = lines.filter(l => {
-    const key = l.split(':')[0]?.trim()
-    return !['source', 'sync', 'synced_at', 'registry_ref'].includes(key)
-  })
-
-  // Atualiza version se fornecida
-  const withVersion = filtered.map(l => {
-    if (l.trim().startsWith('version:') && localMeta.version) {
-      return `version: "${localMeta.version}"`
-    }
-    return l
-  })
-
-  // Adiciona campos locais no final do bloco
-  const localFields: string[] = []
-  if (localMeta.source)       localFields.push(`source: "${localMeta.source}"`)
-  if (localMeta.registry_ref) localFields.push(`registry_ref: "${localMeta.registry_ref}"`)
-  if (localMeta.synced_at)    localFields.push(`synced_at: "${localMeta.synced_at}"`)
-  localFields.push(`sync: ${localMeta.sync ?? true}`)
-
-  const newYaml = [...withVersion, ...localFields].join('\n')
-
-  return content.replace(
-    /(```yaml\n)([\s\S]*?)(```)/,
-    `\`\`\`yaml\n${newYaml}\n\`\`\``
-  )
-}
-
 // ─── Output ───────────────────────────────────────────────────────────────────
 
 function printSyncResults(results: SyncResult[], dryRun: boolean): void {
@@ -372,6 +338,7 @@ function printSyncResults(results: SyncResult[], dryRun: boolean): void {
     switch (r.status) {
       case 'updated':
         console.log(`✅ ${r.skill}: ${r.fromVersion ?? '?'} → ${r.toVersion ?? '?'}${dryRun ? ' (dry-run)' : ''}`)
+        if (r.backup) console.log(backupNotice(r.backup, dryRun))
         updated++
         break
       case 'up-to-date':
@@ -390,23 +357,28 @@ function printSyncResults(results: SyncResult[], dryRun: boolean): void {
 
   if (updated > 0 && !dryRun) {
     console.log(`\n✨ ${updated} skill(s) atualizada(s). Rode "harness sync" para regenerar os adapters.`)
-  } else if (updated === 0) {
+  }
+
+  const failures = results.filter(r => r.status === 'error').length
+  if (failures) reportFailures(failures)
+  else if (updated === 0) {
     console.log('\n   Todas as skills estão atualizadas.')
   }
 }
 
+function reportFailures(failures: number): void {
+  console.log(`\n⚠️  ${failures} não puderam ser verificadas.`)
+  process.exitCode = 1
+}
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function tokenEnvForSkillMeta(
-  meta: SkillMeta,
-  config: Awaited<ReturnType<typeof loadRegistryConfig>>,
-): string | undefined {
-  if (!meta.registry_ref) return undefined
+function scopeOf(meta: SkillMeta): string | null {
+  if (!meta.registry_ref) return null
   try {
-    const ref = parsePackageRef(meta.registry_ref)
-    return scopeTokenEnv(ref, config)
+    return parsePackageRef(meta.registry_ref).scope
   } catch {
-    return undefined
+    return null
   }
 }
 
@@ -420,9 +392,10 @@ async function logChangelogIfPresent(
   if (!changelogUrl) return
   try {
     const body = await fetchRegistryText(changelogUrl, {
-      tokenEnv: tokenEnvForSkillMeta(meta, config),
+      config,
+      scope: scopeOf(meta),
     })
-    const preview = body.trim().split('\n').slice(0, 12).join('\n')
+    const preview = body.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '').trim().split('\n').slice(0, 12).join('\n')
     console.log(`\n   CHANGELOG (preview):\n${preview}\n`)
   } catch {
     // optional file

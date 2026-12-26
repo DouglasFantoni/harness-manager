@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'fs/promises'
 import type { EvolutionConfig, HarnessConfig } from '../types.js'
 import { configPath } from './paths.js'
+import { safeWrite } from '../safe-write.js'
 
 export const DEFAULT_METRICS_INTERVAL_DAYS = 7
 export const DEFAULT_PROPOSALS_INTERVAL_DAYS = 14
@@ -79,5 +80,5 @@ export async function patchEvolutionTimestamps(
     ...config.evolution,
     ...patch,
   }
-  await writeFile(configPath(), JSON.stringify(config, null, 2) + '\n', 'utf-8')
+  await safeWrite(configPath(), JSON.stringify(config, null, 2) + '\n')
 }

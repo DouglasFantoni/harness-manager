@@ -1,9 +1,11 @@
-import { mkdir, readFile, writeFile } from 'fs/promises'
-import matter from 'gray-matter'
+import { readFile } from 'fs/promises'
+import { matter } from '../frontmatter.js'
 import { resolve } from 'path'
 import { DEFAULT_COPILOT_MIRROR_ROOT } from '../config.js'
+import { countEntries } from '../content-status.js'
 import { loadAllRules } from '../harness-utils.js'
 import { resolvePlaceholders } from '../resolver.js'
+import { OutputWriter, withWriter } from '../safe-write.js'
 import type { AdapterResult, ProjectDetails, Registry, ToolConfig } from '../types.js'
 import {
     buildCopilotHooksIndex,
@@ -21,8 +23,13 @@ export class CopilotAdapter {
     private registry: Registry,
   ) {}
 
-  async generate(dryRun = false): Promise<AdapterResult> {
+  async generate(dryRun = false, writer?: OutputWriter): Promise<AdapterResult> {
+    return withWriter(getRoot(), dryRun, writer, out => this.generateWith(out, dryRun))
+  }
+
+  private async generateWith(writer: OutputWriter, dryRun: boolean): Promise<AdapterResult> {
     const root = getRoot()
+    const first = writer.results.length
     const mirrorRootRel = this.copilotMirrorRootRel()
 
     const mirrorFiles = await mirrorHarnessForCopilot({
@@ -31,28 +38,34 @@ export class CopilotAdapter {
       skills: this.registry.skills,
       hooks: this.registry.hooks,
       dryRun,
+      writer,
+      project: this.project,
     })
 
     const sections: string[] = []
     sections.push(this.buildHeader(mirrorRootRel))
     sections.push(`## Regras Globais\n\n${await loadAllRules(harnessRoot())}`)
     sections.push(await this.loadGlossary())
-    sections.push(await this.loadSection('core/context.md', '## Contexto do Projeto'))
+    sections.push(await this.loadSection('core/context.md', '## Contexto do Projeto', writer))
     sections.push(buildCopilotHooksIndex(mirrorRootRel, this.registry.hooks))
     sections.push(buildCopilotSkillsIndex(mirrorRootRel, this.registry.skills))
     sections.push(await this.buildCommandsSummary())
 
     const content = sections.filter(Boolean).join('\n\n---\n\n')
-    const resolved = resolvePlaceholders(content, this.project)
+    const resolved = resolvePlaceholders(content, this.project, { missing: 'label' })
 
     const outputPath = resolve(root, this.toolConfig.context_file!)
 
-    if (!dryRun) {
-      await mkdir(resolve(outputPath, '..'), { recursive: true })
-      await writeFile(outputPath, resolved, 'utf-8')
+    await writer.writeBlock(outputPath, resolved, {
+      isLegacy: existing =>
+        existing.startsWith('# GitHub Copilot Instructions — ') &&
+        existing.includes('> Gerado pelo harness sync. Não edite manualmente.'),
+    })
+    return {
+      files: [...mirrorFiles, outputPath],
+      results: writer.results.slice(first),
+      alwaysOn: [outputPath],
     }
-
-    return { files: [...mirrorFiles, outputPath] }
   }
 
   private copilotMirrorRootRel(): string {
@@ -77,7 +90,7 @@ Antes de qualquer task, leia \`${mirrorRootRel}/hooks/pre-task.md\`.`
     if (!raw) return ''
     const { content } = matter(raw)
     const trimmed = content.trim()
-    if (!trimmed || trimmed.startsWith('> Preencha')) return ''
+    if (!countEntries(content)) return ''
     return `## Glossário\n\n${trimmed}`
   }
 
@@ -106,8 +119,8 @@ Antes de qualquer task, leia \`${mirrorRootRel}/hooks/pre-task.md\`.`
     return lines.join('\n')
   }
 
-  private async loadSection(relativePath: string, title: string): Promise<string> {
-    const raw = await readFile(resolve(harnessRoot(), relativePath), 'utf-8').catch(() => null)
+  private async loadSection(relativePath: string, title: string, out: OutputWriter): Promise<string> {
+    const raw = await out.read(resolve(harnessRoot(), relativePath))
     if (!raw) return ''
     const { content } = matter(raw)
     const trimmed = content.trim()

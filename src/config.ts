@@ -1,6 +1,7 @@
 import { readFile } from 'fs/promises'
 import { resolve } from 'path'
 import { validateEvolutionConfig } from './evolution/config.js'
+import { assertTargetsOutsideSource } from './skills-link.js'
 import type { HarnessConfig, ProjectDetails, RegistryConfig } from './types.js'
 
 /** Default when `tools.cursor.agent_skills_mirror_root` is omitted (older configs). */
@@ -18,10 +19,10 @@ export async function loadConfig(): Promise<{ config: HarnessConfig; project: Pr
 
   const [configRaw, projectRaw] = await Promise.all([
     readFile(resolve(root, 'harness.config.json'), 'utf-8').catch(() => {
-      throw new Error('.harness/harness.config.json não encontrado. Rode: npx @ai-harness/cli init')
+      throw new Error('.harness/harness.config.json não encontrado. Rode: harness init')
     }),
     readFile(resolve(root, 'project-details.json'), 'utf-8').catch(() => {
-      throw new Error('.harness/project-details.json não encontrado. Rode: npx @ai-harness/cli init')
+      throw new Error('.harness/project-details.json não encontrado. Rode: harness init')
     }),
   ])
 
@@ -30,15 +31,24 @@ export async function loadConfig(): Promise<{ config: HarnessConfig; project: Pr
 
   validate(config, project)
 
-  return { config, project }
+  return { config, project: withCommandDefaults(project) }
+}
+
+/** Preenche em memória o que projetos antigos não têm no project-details.json. */
+export function withCommandDefaults(project: ProjectDetails): ProjectDetails {
+  return {
+    ...project,
+    commands: { ...project.commands, sync: project.commands.sync || 'harness sync' },
+  }
 }
 
 function validateRelativePath(raw: string, field: string): void {
-  const s = raw.trim().replace(/\/+$/, '')
+  // "\" também separa no Windows: "..\\.." e "C:\\x" não podem passar
+  const s = raw.trim().replace(/\\/g, '/').replace(/\/+$/, '')
   if (!s) {
     throw new Error(`harness.config.json: ${field} não pode ser vazio`)
   }
-  if (s.startsWith('/')) {
+  if (s.startsWith('/') || /^[A-Za-z]:/.test(s)) {
     throw new Error(`harness.config.json: ${field} deve ser relativo à raiz do projeto (sem / inicial)`)
   }
   if (s.split('/').includes('..')) {
@@ -96,6 +106,7 @@ function validateSkillsConfig(config: HarnessConfig): void {
     }
     validateRelativePath(target, `skills.targets[${i}]`)
   }
+  assertTargetsOutsideSource(process.cwd(), skills.source, skills.targets)
 }
 
 function validate(config: HarnessConfig, project: ProjectDetails): void {

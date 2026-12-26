@@ -29,7 +29,8 @@ Em resumo, o que deve acontecer:
 
 1. **Reconhecimento** — entender o projeto e identificar domínios de negócio
 2. **Glossário** — gerar `.harness/core/glossary.md` com os termos do domínio
-3. **Regras** — gerar `.harness/core/rules.md` com as convenções do projeto
+3. **Regras** — acrescentar as convenções do projeto a `.harness/core/rules.md`,
+   mostrando o diff e pedindo aprovação (nunca substituir o que existe)
 4. **Armadilhas** — gerar `.harness/memory/mistakes.md` a partir do histórico git
 5. **Skills** — criar uma skill em `.harness/skills/` para cada domínio identificado
 6. **Sync** — executar `{{commands.sync}}` para regenerar os adapters

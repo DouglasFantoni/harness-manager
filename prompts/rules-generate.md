@@ -69,5 +69,5 @@ Foque no que é específico ou importante para ESTE projeto.
 ## Após receber o output
 
 1. Revise — remova regras óbvias, ajuste as imprecisas
-2. Salve em `.harness/core/rules.md`
+2. Acrescente a `.harness/core/rules.md` sem apagar o que existe; aprove o diff antes de salvar
 3. Rode `harness sync`

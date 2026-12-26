@@ -1,10 +1,15 @@
-import { readFile, writeFile } from 'fs/promises'
+import { readFile } from 'fs/promises'
 import { resolve, join } from 'path'
+import { OutputWriter, withWriter } from './safe-write.js'
 import type { ProjectDetails } from './types.js'
 
 function getRoot() { return process.cwd() }
 
-export async function generateContext(project: ProjectDetails, force = false): Promise<boolean> {
+export async function generateContext(
+  project: ProjectDetails,
+  force = false,
+  writer?: OutputWriter,
+): Promise<boolean> {
   const sections: string[] = [
     `# Project Context — ${project.project.name}`,
     `> Gerado automaticamente pelo harness sync. Não edite manualmente.\n`,
@@ -22,17 +27,12 @@ export async function generateContext(project: ProjectDetails, force = false): P
   const content = sections.filter(Boolean).join('\n\n')
   const outputPath = resolve(getRoot(), '.harness/core/context.md')
 
-  if (!force) {
-    try {
-      const existing = await readFile(outputPath, 'utf-8')
-      if (existing === content) return false
-    } catch {
-      // arquivo não existe ainda — segue para criar
-    }
-  }
-
-  await writeFile(outputPath, content, 'utf-8')
-  return true
+  return withWriter(getRoot(), false, writer, async out => {
+    const { status } = await out.writeFile(outputPath, content, {
+      isLegacy: s => force || s.includes('> Gerado automaticamente pelo harness sync'),
+    })
+    return status === 'created' || status === 'updated' || (force && status === 'unchanged')
+  })
 }
 
 async function formatPackages(project: ProjectDetails): Promise<string> {

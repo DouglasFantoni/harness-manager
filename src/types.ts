@@ -1,9 +1,11 @@
+import type { WriteResult } from './safe-write.js'
+
 export interface ToolConfig {
   enabled: boolean
   slash_commands: boolean
   rules_format?: 'mdc'
   rules_folder?: string
-  /** Cursor: subtree (relative to project root) wiped and rewritten with mirrored Agent Skills.
+  /** Cursor: subtree (relative to project root) with mirrored Agent Skills.
    * @deprecated Use top-level `skills.targets` instead. Kept for backward compatibility. */
   agent_skills_mirror_root?: string
   /** Copilot: compact skills/hooks mirror (default `.github/harness`).
@@ -137,6 +139,8 @@ export interface ProjectDetails {
     typecheck: string
     build: string
     dev: string
+    /** Como rodar o sync neste projeto (padrão: `harness sync`). */
+    sync?: string
     custom: Record<string, string>
   }
   // Scripts do package.json do projeto (injetado pelo prompt command)
@@ -208,4 +212,7 @@ export interface SyncFlags {
 
 export interface AdapterResult {
   files: string[]
+  results?: WriteResult[]
+  /** Arquivos gerados que a ferramenta lê em toda sessão. */
+  alwaysOn?: string[]
 }

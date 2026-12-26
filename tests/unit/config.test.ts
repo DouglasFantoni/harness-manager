@@ -116,7 +116,7 @@ describe('loadConfig', () => {
     it('mensagem de erro inclui instrução de como resolver', async () => {
       await writeHarness(null, null)
       const { loadConfig } = await import('../../src/config.js')
-      await expect(loadConfig()).rejects.toThrow('npx @ai-harness/cli init')
+      await expect(loadConfig()).rejects.toThrow('harness init')
     })
   })
 
@@ -191,6 +191,19 @@ describe('loadConfig', () => {
       await writeHarness(bad, validProject)
       const { loadConfig } = await import('../../src/config.js')
       await expect(loadConfig()).rejects.toThrow('relativo')
+    })
+
+    it.each([
+      ['..\\..\\fora', '".."'],
+      ['.cursor\\..\\..\\fora', '".."'],
+      ['C:\\Users\\x\\skills', 'relativo'],
+      ['c:/x', 'relativo'],
+      ['\\\\servidor\\pasta', 'relativo'],
+    ])('rejeita caminho no estilo Windows em skills.targets: %s', async (target, message) => {
+      const bad = { ...validConfig, skills: { source: '.harness/skills', targets: [target] } }
+      await writeHarness(bad, validProject)
+      const { loadConfig } = await import('../../src/config.js')
+      await expect(loadConfig()).rejects.toThrow(message)
     })
 
     it('rejeita registry.skills_base_url inválida', async () => {

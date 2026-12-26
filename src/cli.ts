@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { assertKnownFlags } from './cli-args.js'
 import { runEvolution } from './commands/evolution.js'
 import { runFeedback } from './commands/feedback.js'
 import { runInit } from './commands/init.js'
@@ -16,8 +17,9 @@ const [,, command, ...args] = process.argv
 
 const USAGE = `
   AI Harness — usage:
+  (pacote kit-harness; "kit-harness <comando>" equivale a "harness <comando>")
 
-    npx @ai-harness/cli init             Bootstrap harness in current project
+    harness init [--force]               Bootstrap harness in current project
     harness sync                         Regenerate adapters for active tools
     harness sync --dry-run               Preview without writing files
     harness sync --only cursor           Only generate for one tool
@@ -75,7 +77,8 @@ function parseFlag(args: string[], flag: string): string | undefined {
 }
 
 async function main() {
-  if (!command || command === '--help' || command === '-h') {
+  // --help em qualquer posição nunca executa o comando
+  if (!command || [command, ...args].some(a => a === '--help' || a === '-h')) {
     console.log(USAGE)
     process.exit(0)
   }
@@ -116,6 +119,7 @@ async function main() {
   }
 
   if (command === 'sync') {
+    assertKnownFlags(args, ['--dry-run', '--force-context', '--watch'], ['--only'])
     const flags = {
       dryRun: args.includes('--dry-run'),
       forceContext: args.includes('--force-context'),

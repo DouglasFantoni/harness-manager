@@ -19,5 +19,5 @@
 
 **Tipo**: config  
 **Arquivo**: `.harness/`  
-**Mudança**: Harness inicializado via `npx @ai-harness/cli init`.  
+**Mudança**: Harness inicializado via `harness init`.  
 **Aprovado por**: humano

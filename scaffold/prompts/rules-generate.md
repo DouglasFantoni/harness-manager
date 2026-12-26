@@ -61,5 +61,5 @@ Retorne apenas o Markdown com as seções, sem texto adicional.
 ## O que fazer com o output
 
 1. Revise — remova regras óbvias, ajuste as imprecisas
-2. Substitua o conteúdo de `.harness/core/rules.md`
+2. Acrescente a `.harness/core/rules.md` sem apagar o que existe; aprove o diff antes de salvar
 3. Rode: `{{commands.sync}}`

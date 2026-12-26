@@ -1,22 +1,31 @@
-import { access, mkdir, readdir, readFile, writeFile } from 'fs/promises'
+import { access, readdir, readFile } from 'fs/promises'
 import { resolve } from 'path'
 import {
     compareSemver,
     fetchRegistryText,
     formatSemverWarning,
     loadRegistryConfig,
+    assertSafeLocalName,
     localInstallName,
     parsePackageRef,
     resolveRuleChangelogUrl,
     resolveRulePackUrl,
-    scopeTokenEnv,
 } from '../registry-remote.js'
+import {
+    backupNotice,
+    CUSTOM_END,
+    CUSTOM_START,
+    extractMeta,
+    extractVersion,
+    injectLocalMeta,
+    sameIgnoringSyncDate,
+    writeRemoteItem,
+} from '../remote-meta.js'
+import { OutputWriter, withWriter } from '../safe-write.js'
+import { assertKnownFlags } from '../cli-args.js'
 
 function harnessDir()  { return resolve(process.cwd(), '.harness') }
 function rulesDir()    { return resolve(harnessDir(), 'core/rules') }
-
-const CUSTOM_START = '<!-- HARNESS:CUSTOM:START -->'
-const CUSTOM_END   = '<!-- HARNESS:CUSTOM:END -->'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -35,23 +44,25 @@ interface SyncResult {
   fromVersion?: string
   toVersion?: string
   error?: string
+  backup?: string
 }
 
 // ─── Comandos públicos ────────────────────────────────────────────────────────
 
 export async function runRuleSync(args: string[]): Promise<void> {
+  assertKnownFlags(args.filter(a => a.startsWith('--')), ['--dry-run', '--check'])
   const dryRun = args.includes('--dry-run')
   const check  = args.includes('--check')
   const target = args.find(a => !a.startsWith('--'))
+  if (target) assertSafeLocalName(target)
 
   if (check) {
     await checkUpdates(target)
     return
   }
 
-  const results = target
-    ? [await syncPack(target, dryRun)]
-    : await syncAllPacks(dryRun)
+  const results = await withWriter(process.cwd(), dryRun, undefined, async out =>
+    target ? [await syncPack(target, out, dryRun)] : syncAllPacks(out, dryRun))
 
   printResults(results, dryRun)
 }
@@ -69,16 +80,17 @@ export async function runRuleAdd(args: string[]): Promise<void> {
   const registryConfig = await loadRegistryConfig()
   let ref: ReturnType<typeof parsePackageRef>
   let url: string
+  let installName: string
 
   try {
     ref = parsePackageRef(input)
     url = resolveRulePackUrl(input, registryConfig)
+    installName = localInstallName(ref)
   } catch (err: unknown) {
     console.error(`❌ ${err instanceof Error ? err.message : String(err)}`)
     process.exit(1)
   }
 
-  const installName = localInstallName(ref)
   const destPath = resolve(rulesDir(), `${installName}.md`)
 
   if (await fileExists(destPath)) {
@@ -91,7 +103,7 @@ export async function runRuleAdd(args: string[]): Promise<void> {
 
   let remote: string
   try {
-    remote = await fetchRegistryText(url, { tokenEnv: scopeTokenEnv(ref, registryConfig) })
+    remote = await fetchRegistryText(url, { config: registryConfig, scope: ref.scope })
   } catch {
     console.error(`❌ Rule pack "${input}" não encontrado na registry.`)
     console.log(`   URL tentada: ${url}`)
@@ -108,8 +120,12 @@ export async function runRuleAdd(args: string[]): Promise<void> {
     registry_ref: ref.raw,
   })
 
-  await mkdir(rulesDir(), { recursive: true })
-  await writeFile(destPath, withMeta, 'utf-8')
+  const written = await withWriter(process.cwd(), false, undefined, out =>
+    writeRemoteItem(out, destPath, withMeta))
+  if (written.status === 'conflict') {
+    console.error(`❌ Não instalado: ${written.reason}`)
+    process.exit(1)
+  }
 
   console.log(`✅ Rule pack instalado em .harness/core/rules/${installName}.md`)
   console.log(`   Referência: ${ref.raw}`)
@@ -124,12 +140,12 @@ export async function runRuleAdd(args: string[]): Promise<void> {
 
 // ─── Sync ─────────────────────────────────────────────────────────────────────
 
-async function syncAllPacks(dryRun: boolean): Promise<SyncResult[]> {
+async function syncAllPacks(out: OutputWriter, dryRun: boolean): Promise<SyncResult[]> {
   const packs = await listRulePacks()
-  return Promise.all(packs.map(name => syncPack(name, dryRun)))
+  return Promise.all(packs.map(name => syncPack(name, out, dryRun)))
 }
 
-async function syncPack(name: string, dryRun: boolean): Promise<SyncResult> {
+async function syncPack(name: string, out: OutputWriter, dryRun: boolean): Promise<SyncResult> {
   const packPath = resolve(rulesDir(), `${name}.md`)
   const local = await readFile(packPath, 'utf-8').catch(() => null)
 
@@ -151,7 +167,8 @@ async function syncPack(name: string, dryRun: boolean): Promise<SyncResult> {
   let remote: string
   try {
     remote = await fetchRegistryText(meta.source, {
-      tokenEnv: tokenEnvForRuleMeta(meta, registryConfig),
+      config: registryConfig,
+      scope: scopeOf(meta),
     })
   } catch (err: unknown) {
     return { pack: name, status: 'error', error: err instanceof Error ? err.message : String(err) }
@@ -164,19 +181,30 @@ async function syncPack(name: string, dryRun: boolean): Promise<SyncResult> {
     return { pack: name, status: 'up-to-date', fromVersion: meta.version }
   }
 
+  if (!remoteVersion) {
+    const current = injectCustomBlock(local, extractCustomBlock(local))
+    if (sameIgnoringSyncDate(mergePack(local, remote, meta), current)) {
+      return { pack: name, status: 'up-to-date', fromVersion: meta.version ?? 'sem versão' }
+    }
+  }
+
   if (!dryRun) {
     const warning = formatSemverWarning(name, meta.version, remoteVersion, semver)
     if (warning) {
       console.log(warning)
       await logRuleChangelogIfPresent(meta.source, registryConfig, meta)
     }
-    const merged = mergePack(local, remote, meta)
-    await writeFile(packPath, merged, 'utf-8')
+  }
+
+  const written = await writeRemoteItem(out, packPath, mergePack(local, remote, meta))
+  if (written.status === 'conflict') {
+    return { pack: name, status: 'error', error: written.reason }
   }
 
   return {
     pack: name,
     status: 'updated',
+    backup: written.backup,
     fromVersion: meta.version,
     toVersion: remoteVersion,
   }
@@ -187,11 +215,18 @@ async function checkUpdates(target?: string): Promise<void> {
   console.log('🔍 Verificando atualizações de rule packs...\n')
 
   let hasUpdates = false
+  let failures = 0
 
   for (const name of packs) {
     const packPath = resolve(rulesDir(), `${name}.md`)
     const local = await readFile(packPath, 'utf-8').catch(() => null)
-    if (!local) continue
+    if (!local) {
+      if (target) {
+        console.log(`   ❌ ${name}: rule pack não encontrado`)
+        failures++
+      }
+      continue
+    }
 
     const meta = extractMeta(local)
     if (!meta.source) continue
@@ -203,7 +238,8 @@ async function checkUpdates(target?: string): Promise<void> {
     try {
       const registryConfig = await loadRegistryConfig()
       const remote = await fetchRegistryText(meta.source, {
-        tokenEnv: tokenEnvForRuleMeta(meta, registryConfig),
+        config: registryConfig,
+        scope: scopeOf(meta),
       })
       const remoteVersion = extractVersion(remote)
       const semver = compareSemver(meta.version, remoteVersion)
@@ -215,14 +251,15 @@ async function checkUpdates(target?: string): Promise<void> {
       } else {
         console.log(`   ✅ ${name}: atualizado (${meta.version ?? '?'})`)
       }
-    } catch {
-      console.log(`   ❌ ${name}: falha ao buscar source`)
+    } catch (err) {
+      console.log(`   ❌ ${name}: falha ao buscar source — ${(err as Error).message}`)
+      failures++
     }
   }
 
-  console.log(hasUpdates
-    ? '\n   Para atualizar: harness rule-sync'
-    : '\n   Todos os rule packs estão atualizados.')
+  if (hasUpdates) console.log('\n   Para atualizar: harness rule-sync')
+  if (failures) reportFailures(failures)
+  else if (!hasUpdates) console.log('\n   Todos os rule packs estão atualizados.')
 }
 
 // ─── Merge ───────────────────────────────────────────────────────────────────
@@ -267,58 +304,6 @@ function injectCustomBlock(content: string, custom: string): string {
   return content.trimEnd() + section
 }
 
-// ─── Meta ────────────────────────────────────────────────────────────────────
-
-function extractMeta(content: string): RuleMeta {
-  const match = content.match(/```yaml\n([\s\S]*?)```/)
-  if (!match) return {}
-
-  const meta: RuleMeta = {}
-  for (const line of match[1].split('\n')) {
-    const [key, ...rest] = line.split(':')
-    const value = rest.join(':').trim().replace(/['"]/g, '')
-    if (key?.trim() === 'source')        meta.source        = value
-    if (key?.trim() === 'version')       meta.version       = value
-    if (key?.trim() === 'category')      meta.category      = value
-    if (key?.trim() === 'synced_at')     meta.synced_at     = value
-    if (key?.trim() === 'registry_ref')  meta.registry_ref  = value
-    if (key?.trim() === 'sync')          meta.sync          = value !== 'false'
-  }
-  return meta
-}
-
-function extractVersion(content: string): string | null {
-  return content.match(/version:\s*["']?([^\s"'\n]+)["']?/)?.[1] ?? null
-}
-
-function injectLocalMeta(content: string, localMeta: RuleMeta): string {
-  const metaMatch = content.match(/(```yaml\n)([\s\S]*?)(```)/)
-  if (!metaMatch) return content
-
-  const lines = metaMatch[2].split('\n').filter(l => l.trim())
-
-  const filtered = lines.filter(l => {
-    const key = l.split(':')[0]?.trim()
-    return !['source', 'sync', 'synced_at', 'registry_ref'].includes(key)
-  })
-
-  const withVersion = filtered.map(l =>
-    l.trim().startsWith('version:') && localMeta.version
-      ? `version: "${localMeta.version}"`
-      : l
-  )
-
-  const localFields = [
-    localMeta.source && `source: "${localMeta.source}"`,
-    localMeta.registry_ref && `registry_ref: "${localMeta.registry_ref}"`,
-    localMeta.synced_at && `synced_at: "${localMeta.synced_at}"`,
-    `sync: ${localMeta.sync ?? true}`,
-  ].filter(Boolean) as string[]
-
-  const newYaml = [...withVersion, ...localFields].join('\n')
-  return content.replace(/(```yaml\n)([\s\S]*?)(```)/, `\`\`\`yaml\n${newYaml}\n\`\`\``)
-}
-
 // ─── Output ───────────────────────────────────────────────────────────────────
 
 function printResults(results: SyncResult[], dryRun: boolean): void {
@@ -330,6 +315,7 @@ function printResults(results: SyncResult[], dryRun: boolean): void {
     switch (r.status) {
       case 'updated':
         console.log(`✅ ${r.pack}: ${r.fromVersion ?? '?'} → ${r.toVersion ?? '?'}${dryRun ? ' (dry-run)' : ''}`)
+        if (r.backup) console.log(backupNotice(r.backup, dryRun))
         updated++
         break
       case 'up-to-date':
@@ -348,9 +334,18 @@ function printResults(results: SyncResult[], dryRun: boolean): void {
 
   if (updated > 0 && !dryRun) {
     console.log(`\n✨ ${updated} rule pack(s) atualizado(s). Rode "harness sync" para regenerar os adapters.`)
-  } else if (updated === 0 && results.some(r => r.status !== 'no-source')) {
+  }
+
+  const failures = results.filter(r => r.status === 'error').length
+  if (failures) reportFailures(failures)
+  else if (updated === 0 && results.some(r => r.status !== 'no-source')) {
     console.log('\n   Todos os rule packs estão atualizados.')
   }
+}
+
+function reportFailures(failures: number): void {
+  console.log(`\n⚠️  ${failures} não puderam ser verificadas.`)
+  process.exitCode = 1
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -366,16 +361,12 @@ async function listRulePacks(): Promise<string[]> {
   }
 }
 
-function tokenEnvForRuleMeta(
-  meta: RuleMeta,
-  config: Awaited<ReturnType<typeof loadRegistryConfig>>,
-): string | undefined {
-  if (!meta.registry_ref) return undefined
+function scopeOf(meta: RuleMeta): string | null {
+  if (!meta.registry_ref) return null
   try {
-    const ref = parsePackageRef(meta.registry_ref)
-    return scopeTokenEnv(ref, config)
+    return parsePackageRef(meta.registry_ref).scope
   } catch {
-    return undefined
+    return null
   }
 }
 
@@ -389,9 +380,10 @@ async function logRuleChangelogIfPresent(
   if (!changelogUrl) return
   try {
     const body = await fetchRegistryText(changelogUrl, {
-      tokenEnv: tokenEnvForRuleMeta(meta, config),
+      config,
+      scope: scopeOf(meta),
     })
-    const preview = body.trim().split('\n').slice(0, 12).join('\n')
+    const preview = body.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '').trim().split('\n').slice(0, 12).join('\n')
     console.log(`\n   CHANGELOG (preview):\n${preview}\n`)
   } catch {
     // optional

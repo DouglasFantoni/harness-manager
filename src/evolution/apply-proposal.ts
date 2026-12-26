@@ -5,6 +5,7 @@ import { todayIso } from './config.js'
 import { getHarnessRoot } from './paths.js'
 import { targetAbsolutePath } from './proposal-rules.js'
 import { updateProposalStatus } from './proposals.js'
+import { safeWrite } from '../safe-write.js'
 
 export async function appendToChangelog(proposal: Proposal): Promise<void> {
   const changelogPath = resolve(getHarnessRoot(), 'evolution/changelog.md')
@@ -21,7 +22,14 @@ export async function appendToChangelog(proposal: Proposal): Promise<void> {
   } catch {
     content = '# Changelog do Harness\n\n'
   }
-  await writeFile(changelogPath, content.trimEnd() + '\n' + entry + '\n', 'utf-8')
+  await safeWrite(changelogPath, content.trimEnd() + '\n' + entry + '\n')
+}
+
+/** Entradas de memória precisam de título; acrescenta um quando o corpo não traz. */
+function entryBody(proposal: Proposal): string {
+  const body = proposal.body.trim()
+  if (proposal.meta.type !== 'memory' || /^#{1,6}\s/.test(body)) return body
+  return `## [${proposal.meta.created.slice(0, 7)}] ${proposal.meta.title}\n\n${body}`
 }
 
 export async function applyProposalContent(proposal: Proposal): Promise<void> {
@@ -41,7 +49,7 @@ export async function applyProposalContent(proposal: Proposal): Promise<void> {
   }
 
   const separator = existing.endsWith('\n') ? '\n' : '\n\n'
-  await writeFile(targetPath, existing.trimEnd() + separator + proposal.body.trim() + '\n', 'utf-8')
+  await safeWrite(targetPath, existing.trimEnd() + separator + entryBody(proposal) + '\n')
 }
 
 export async function applyProposal(

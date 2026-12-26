@@ -1,17 +1,23 @@
-import { relative } from 'path'
+import { readFile } from 'fs/promises'
+import { relative, resolve } from 'path'
 import { ClaudeCodeAdapter } from './adapters/claude-code.js'
 import { CopilotAdapter } from './adapters/copilot.js'
 import { CursorAdapter } from './adapters/cursor.js'
 import { autoRegister } from './auto-register.js'
 import { loadConfig } from './config.js'
+import { KNOWLEDGE_FILES, knowledgeStatus } from './content-status.js'
 import { printContextBudgetWarnings } from './context-budget.js'
 import { generateContext } from './context-gen.js'
+import { legacyIgnoreWarnings, updateGitignore } from './gitignore.js'
 import { generateIndexFiles } from './index-generator.js'
-import { loadRegistry } from './registry.js'
-import { resetWarnings } from './resolver.js'
-import { generateSkillMinFiles } from './skill-minifier.js'
-import { linkSkills } from './skills-link.js'
-import type { SyncFlags } from './types.js'
+import { DEFAULT_SKILL_FOLDERS, discoverProjectSkills } from './project-skills.js'
+import { buildSkillGlobs, loadRegistry } from './registry.js'
+import { warnThirdPartyHarnessDep } from './package-check.js'
+import { missingPlaceholders, resetWarnings } from './resolver.js'
+import { OutputWriter, WriteResult, WriteStatus } from './safe-write.js'
+import { countTokens, generateSkillMinFiles } from './skill-minifier.js'
+import { linkIgnoreEntries, linkSkills, printLinkResults } from './skills-link.js'
+import type { HarnessConfig, SyncFlags } from './types.js'
 
 const ADAPTERS = {
   'claude-code': ClaudeCodeAdapter,
@@ -20,6 +26,42 @@ const ADAPTERS = {
 } as const
 
 type ToolName = keyof typeof ADAPTERS
+
+const DRY_RUN_LABELS: Record<WriteStatus, string> = {
+  created: '[criar] ',
+  updated: '[atualizar] ',
+  removed: '[remover] ',
+  conflict: '[conflito] ',
+  unchanged: '',
+}
+
+function printResultsSummary(results: WriteResult[], dryRun: boolean): void {
+  const rel = (p: string) => relative(process.cwd(), p)
+  const conflicts = results.filter(r => r.status === 'conflict')
+  const backups = results.filter(r => r.backup)
+  if (conflicts.length) {
+    console.log('⚠️  Não alterados:')
+    conflicts.forEach(r => console.log(`   ${rel(r.path)}: ${r.reason}`))
+    console.log()
+  }
+  if (backups.length) {
+    console.log(dryRun ? '💾 Ganhariam cópia de segurança:' : '💾 Cópias de segurança:')
+    backups.forEach(r =>
+      console.log(dryRun ? `   ${rel(r.path)}` : `   ${rel(r.path)} → ${rel(r.backup!)}`))
+    console.log()
+  }
+}
+
+/** --only errado falha antes de gravar: sair com 0 esconderia o erro no CI. */
+function assertValidOnly(only: string, config: HarnessConfig): void {
+  const valid = Object.keys(ADAPTERS)
+  if (!valid.includes(only)) {
+    throw new Error(`--only "${only}" desconhecido (válidos: ${valid.join(', ')})`)
+  }
+  if (!config.tools[only]?.enabled) {
+    throw new Error(`--only "${only}": habilite em harness.config.json → tools.${only}.enabled`)
+  }
+}
 
 export async function runSync(flags: SyncFlags): Promise<void> {
   console.log('🔄 harness sync\n')
@@ -30,17 +72,23 @@ export async function runSync(flags: SyncFlags): Promise<void> {
   }
 
   const { config, project } = await loadConfig()
+  if (flags.only !== undefined) assertValidOnly(flags.only, config)
 
-  if (!flags.dryRun) {
-    const updated = await generateContext(project, flags.forceContext)
-    if (updated) console.log('📄 core/context.md atualizado\n')
+  await warnThirdPartyHarnessDep(process.cwd())
+
+  const writer = await OutputWriter.open(process.cwd(), { dryRun: flags.dryRun })
+  try {
+
+  const contextUpdated = await generateContext(project, flags.forceContext, writer)
+  if (contextUpdated) {
+    console.log(`📄 core/context.md ${flags.dryRun ? 'seria atualizado' : 'atualizado'}\n`)
   }
 
   // Gera SKILL.min.md e reporta métricas de tokens
-  if (!flags.dryRun) {
-    const minResults = await generateSkillMinFiles()
+  {
+    const minResults = await generateSkillMinFiles(flags.dryRun, writer)
     const changed = minResults.filter(r => r.changed)
-    if (changed.length > 0) {
+    if (!flags.dryRun && changed.length > 0) {
       const totalBefore = changed.reduce((s, r) => s + r.tokensBefore, 0)
       const totalAfter  = changed.reduce((s, r) => s + r.tokensAfter, 0)
       const pct = Math.round((1 - totalAfter / totalBefore) * 100)
@@ -48,28 +96,18 @@ export async function runSync(flags: SyncFlags): Promise<void> {
     }
   }
 
-  // Skills link — symlink (Linux/Mac/WSL) ou copy (Windows nativo)
+  // Skills: link por skill (Linux/Mac/WSL) ou cópia (Windows nativo)
+  let ignoreEntries: string[] = []
   if (config.skills) {
     const linkResults = await linkSkills({
       projectRoot: process.cwd(),
       source: config.skills.source,
       targets: config.skills.targets,
       dryRun: flags.dryRun,
+      writer,
     })
-
-    const icon = flags.dryRun ? '🔍' : '🔗'
-    const strategyLabel = linkResults[0]?.strategy ?? 'symlink'
-    console.log(`${icon} skills (${strategyLabel}):`)
-    for (const r of linkResults) {
-      const targetRel = relative(process.cwd(), r.target)
-      if (flags.dryRun) {
-        console.log(`   → ${targetRel} (dry-run)`)
-      } else {
-        const actionLabel = r.action === 'replaced' ? 'atualizado' : 'criado'
-        console.log(`   → ${targetRel} [${actionLabel}]`)
-      }
-    }
-    console.log()
+    printLinkResults(process.cwd(), linkResults, flags.dryRun)
+    ignoreEntries = linkIgnoreEntries(process.cwd(), linkResults)
   }
 
   const registry = await loadRegistry()
@@ -88,6 +126,7 @@ export async function runSync(flags: SyncFlags): Promise<void> {
     )
     // Atualiza o registry em memória para incluir as novas skills
     registry.skills.push(...registered.skills)
+    registry.skillGlobs = buildSkillGlobs(registry.skills)
     console.log()
   }
   if (registered.hooks.length > 0) {
@@ -97,24 +136,34 @@ export async function runSync(flags: SyncFlags): Promise<void> {
     registry.hooks.push(...registered.hooks)
     console.log()
   }
-  if (registered.rules.length > 0) {
-    registered.rules.forEach(r =>
-      console.log(`🆕 rule pack detectado: ${r} (meta injetado)`)
-    )
-    console.log()
+  // Peso real de cada hook (só em memória; o index.json não é regravado)
+  for (const hook of registry.hooks) {
+    const raw = await readFile(resolve(process.cwd(), '.harness/hooks', hook.file), 'utf-8').catch(() => null)
+    if (raw !== null) hook.weight = Math.round((await countTokens(raw)) / 10) * 10
   }
 
+  // Skills que o projeto mantém em .claude/skills etc.: só entram no índice
+  const projectSkills = await discoverProjectSkills({
+    projectRoot: process.cwd(),
+    folders: [...DEFAULT_SKILL_FOLDERS, ...(config.skills?.targets ?? [])],
+    source: config.skills?.source ?? '.harness/skills',
+    harnessSkills: registry.skills.map(s => s.name),
+    writer,
+  })
+
   // Gera _index.md legíveis para a IA a partir dos JSONs
-  if (!flags.dryRun) {
-    const indexFiles = await generateIndexFiles(
-      registry.skills,
-      registry.commands,
-      registry.hooks,
-    )
-    if (indexFiles.length > 0) {
-      indexFiles.forEach(f => console.log(`📋 ${relative(process.cwd(), f)} atualizado`))
-      console.log()
-    }
+  const indexFiles = await generateIndexFiles(
+    registry.skills,
+    registry.commands,
+    registry.hooks,
+    flags.dryRun,
+    writer,
+    projectSkills,
+  )
+  if (indexFiles.length > 0) {
+    const verb = flags.dryRun ? 'seria atualizado' : 'atualizado'
+    indexFiles.forEach(f => console.log(`📋 ${relative(process.cwd(), f)} ${verb}`))
+    console.log()
   }
 
   const toolEntries = Object.entries(config.tools).filter(([name, tool]) => {
@@ -129,6 +178,9 @@ export async function runSync(flags: SyncFlags): Promise<void> {
   // legacy mirrorHarnessAgentSkills step (skills are already linked above).
   const skillsLinkActive = !!config.skills
 
+  const ruleFiles: string[] = []
+  const alwaysOn: Record<string, string[]> = {}
+
   for (const [toolName, toolConfig] of toolEntries) {
     const AdapterClass = ADAPTERS[toolName as ToolName]
 
@@ -141,12 +193,18 @@ export async function runSync(flags: SyncFlags): Promise<void> {
       ? new CursorAdapter(toolConfig, project, registry, { skipSkillsMirror: skillsLinkActive })
       : new AdapterClass(toolConfig, project, registry)
 
-    const result = await adapter.generate(flags.dryRun)
+    const result = await adapter.generate(flags.dryRun, writer)
+    ruleFiles.push(...result.files.filter(f => f.endsWith('.mdc')))
+    alwaysOn[toolName] = result.alwaysOn ?? []
 
     const icon = flags.dryRun ? '🔍' : '✅'
     console.log(`${icon} ${toolName}:`)
     // B10 — usa path.relative() ao invés de string replace com separador hardcoded
-    result.files.forEach(f => console.log(`   → ${relative(process.cwd(), f)}`))
+    const status = new Map((result.results ?? []).map(r => [r.path, r.status]))
+    result.files.forEach(f => {
+      const label = flags.dryRun ? DRY_RUN_LABELS[status.get(f) ?? 'unchanged'] : ''
+      console.log(`   → ${label}${relative(process.cwd(), f)}`)
+    })
     console.log()
   }
 
@@ -156,8 +214,37 @@ export async function runSync(flags: SyncFlags): Promise<void> {
     }
   }
 
+  await updateGitignore(
+    process.cwd(),
+    [...ignoreEntries, ...ruleFiles.map(f => relative(process.cwd(), f))],
+    { create: false, dryRun: flags.dryRun },
+  )
+  const hidden = await legacyIgnoreWarnings(process.cwd(), writer)
+  if (hidden.length) {
+    console.log('⚠️  O .gitignore antigo esconde do git conteúdo seu. Remova as linhas:')
+    hidden.forEach(line => console.log(`   ${line}`))
+    console.log()
+  }
+
+  const missing = missingPlaceholders()
+  if (missing.length) {
+    console.log(`⚠️  Preencha em project-details.json: ${missing.join(', ')}\n`)
+  }
+
+  printResultsSummary(writer.results, flags.dryRun)
+
+  const knowledge = await knowledgeStatus(process.cwd())
+  if (!knowledge.glossary || !knowledge.mistakes) {
+    const counts = KNOWLEDGE_FILES.map(f => `${f.label} ${knowledge[f.key]}`).join(', ')
+    console.log(`📚 Conhecimento do projeto: ${counts}. Para preencher: /harness:setup\n`)
+  }
+
   if (!flags.dryRun) {
-    await printContextBudgetWarnings(config)
+    await printContextBudgetWarnings(config, alwaysOn)
+  }
+
+  } finally {
+    await writer.save()
   }
 
   console.log('\n✨ harness sync concluído')

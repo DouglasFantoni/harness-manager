@@ -2,6 +2,7 @@ import { access, mkdir, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { resolve } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { linkDir } from '../helpers/link-dir.js'
 import type { ProjectDetails, Registry, ToolConfig } from '../../src/types.js'
 
 const TMP = resolve(tmpdir(), `harness-adapters-test-${Date.now()}`)
@@ -322,17 +323,37 @@ describe('CursorAdapter', () => {
     expect(await fileExists(resolve(TMP, '.cursor/mcp.recommended.json'))).toBe(false)
   })
 
-  it('remove subtree espelhada obsoleta na próxima sync', async () => {
+  it('remove do mirror a skill apagada da fonte e mantém arquivo manual', async () => {
     const { CursorAdapter } = await import('../../src/adapters/cursor.js')
     const adapter = new CursorAdapter(cursorConfig, project, registry)
     await adapter.generate()
-    const stale = resolve(TMP, '.cursor/skills/_harness/skills/stale-manual/SKILL.md')
-    await mkdir(resolve(stale, '..'), { recursive: true })
-    await writeFile(stale, '---\nname: stale\n---\n', 'utf-8')
-    expect(await fileExists(stale)).toBe(true)
+    const mirrored = resolve(TMP, '.cursor/skills/_harness/skills/test-domain/SKILL.md')
+    const manual = resolve(TMP, '.cursor/skills/_harness/skills/stale-manual/SKILL.md')
+    await mkdir(resolve(manual, '..'), { recursive: true })
+    await writeFile(manual, '---\nname: stale\n---\n', 'utf-8')
+    await rm(resolve(TMP, '.harness/skills/test-domain'), { recursive: true })
     await adapter.generate()
+    expect(await fileExists(mirrored)).toBe(false)
+    expect(await fileExists(manual)).toBe(true)
+  })
+
+  it('não espelha hooks/_index.md e remove o resíduo antigo', async () => {
+    const { CursorAdapter } = await import('../../src/adapters/cursor.js')
+    await writeFile(resolve(TMP, '.harness/hooks/_index.md'), '# Hooks Registry\n')
+    const stale = resolve(TMP, '.cursor/skills/_harness/hooks/_index/SKILL.md')
+    await mkdir(resolve(stale, '..'), { recursive: true })
+    await writeFile(stale, '---\nname: "_index"\ndescription: "Harness hook: _index"\n---\n')
+    await new CursorAdapter(cursorConfig, project, registry).generate()
     expect(await fileExists(stale)).toBe(false)
-    expect(await fileExists(resolve(TMP, '.cursor/skills/_harness/skills/test-domain/SKILL.md'))).toBe(true)
+    expect(await fileExists(resolve(TMP, '.cursor/skills/_harness/skills/_template/SKILL.md'))).toBe(false)
+  })
+
+  it('não grava mirror dentro da fonte através de um link antigo', async () => {
+    const { CursorAdapter } = await import('../../src/adapters/cursor.js')
+    await mkdir(resolve(TMP, '.cursor'), { recursive: true })
+    await linkDir('../.harness/skills', resolve(TMP, '.cursor/skills'))
+    await new CursorAdapter(cursorConfig, project, registry).generate()
+    expect(await fileExists(resolve(TMP, '.harness/skills/_harness'))).toBe(false)
   })
 })
 
@@ -383,11 +404,13 @@ describe('ClaudeCodeAdapter', () => {
     expect(content).toContain('typecheck')
   })
 
-  it('resolve placeholders no CLAUDE.md', async () => {
+  it('gera comandos em .claude/commands/harness/ com placeholders resolvidos', async () => {
     const { ClaudeCodeAdapter } = await import('../../src/adapters/claude-code.js')
     const adapter = new ClaudeCodeAdapter(claudeConfig, project, registry)
     await adapter.generate()
-    const content = await readFile(resolve(TMP, 'CLAUDE.md'), 'utf-8')
+    const content = await readFile(resolve(TMP, '.claude/commands/harness/review.md'), 'utf-8')
+    expect(content.startsWith('---\ndescription: Code review\nallowed-tools: Bash(pnpm typecheck)\n---')).toBe(true)
+    expect(content).toContain('Argumentos recebidos: $ARGUMENTS')
     expect(content).toContain('pnpm typecheck')
     expect(content).not.toContain('{{commands.typecheck}}')
   })
@@ -398,8 +421,22 @@ describe('ClaudeCodeAdapter', () => {
     await adapter.generate()
     const content = await readFile(resolve(TMP, 'CLAUDE.md'), 'utf-8')
     // /review e /fix suportam claude-code; /explain só copilot
-    expect(content).toContain('/review')
-    expect(content).not.toContain('/explain')
+    expect(content).toContain('`/harness:review`: Code review')
+    expect(content).not.toContain('/harness:explain')
+    expect(content).not.toContain('Run pnpm typecheck')
+    expect(await fileExists(resolve(TMP, '.claude/commands/harness/explain.md'))).toBe(false)
+  })
+
+  it('remove o comando apagado e preserva o da pessoa', async () => {
+    const { ClaudeCodeAdapter } = await import('../../src/adapters/claude-code.js')
+    const mine = resolve(TMP, '.claude/commands/meu.md')
+    await mkdir(resolve(TMP, '.claude/commands'), { recursive: true })
+    await writeFile(mine, 'meu')
+    await new ClaudeCodeAdapter(claudeConfig, project, registry).generate()
+    const fewer = { ...registry, commands: registry.commands.filter(c => c.name !== '/fix') }
+    await new ClaudeCodeAdapter(claudeConfig, project, fewer).generate()
+    expect(await fileExists(resolve(TMP, '.claude/commands/harness/fix.md'))).toBe(false)
+    expect(await readFile(mine, 'utf-8')).toBe('meu')
   })
 
   it('gera cópia em generated/claude-code/', async () => {

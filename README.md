@@ -25,14 +25,30 @@
 
 ## Instalação
 
+O pacote se chama **`kit-harness`** e instala dois comandos equivalentes: `harness` e `kit-harness`.
+
+> **O pacote ainda não está publicado no npm.** Até a publicação, instale a partir do código (abaixo) e não use `npx` nem o registry para obter o harness. Os nomes `@ai-harness/cli`, `harness` e `harness-manager` no registry são pacotes de terceiros: nunca os instale.
+
 ```bash
-# Clona e builda localmente (até publicação no npm)
 git clone https://github.com/DouglasFantoni/harness-manager.git
 cd harness-manager
-npm install && npm run build && npm pack
+npm ci && npm run build && npm pack
 
-# No seu projeto
-pnpm add -D file:../harness-manager/ai-harness-cli-1.0.0.tgz
+# comandos `harness` e `kit-harness` disponíveis em qualquer projeto
+npm install -g ./kit-harness-1.0.0.tgz
+
+# ou, por projeto
+pnpm add -D file:../harness-manager/kit-harness-1.0.0.tgz
+```
+
+Para atualizar, repita os passos acima. Não use `npm update -g`: ele procura o nome no registry.
+
+Se o seu `package.json` tem `"@ai-harness/cli": "latest"` (adicionado por versões antigas do `init`), remova a dependência antes do próximo install: esse nome é de outra pessoa. O `harness sync` avisa enquanto ela estiver lá.
+
+---
+
+## Estrutura
+
 ```
 .harness/
 ├── harness.config.json          ← quais IAs estão ativas e suas capacidades
@@ -55,7 +71,7 @@ pnpm add -D file:../harness-manager/ai-harness-cli-1.0.0.tgz
 │   │   ├── review.md
 │   │   ├── test.md
 │   │   └── harness-update.md
-│   └── generated/               ← gerado pelo sync, nunca edite à mão
+│   └── generated/               ← cópia gerada pelo sync, nunca edite à mão
 │       ├── cursor/
 │       └── claude-code/
 │
@@ -96,18 +112,7 @@ pnpm add -D file:../harness-manager/ai-harness-cli-1.0.0.tgz
 │   ├── metrics.md               ← qualidade ao longo do tempo
 │   └── changelog.md             ← histórico de mudanças no harness
 │
-├── adapters/                    ← gerado pelo sync, nunca edite à mão
-│   ├── cursor/
-│   │   ├── .cursor/rules/
-│   │   └── .cursor/skills/_harness/  ← Agent Skills (espelho de .harness/skills + hooks)
-│   ├── claude-code/
-│   │   └── CLAUDE.md
-│   └── copilot/
-│       └── .github/copilot-instructions.md
-│
-└── sync/                        ← o executável do harness
-    ├── index.ts
-    └── lib/
+└── .state/                      ← manifesto do que foi gerado e backups (fora do git)
 ```
 
 ---
@@ -116,7 +121,7 @@ pnpm add -D file:../harness-manager/ai-harness-cli-1.0.0.tgz
 
 ```bash
 # 1. Bootstrapa o harness no projeto
-npx harness init
+harness init
 
 # 2. Revisa o project-details.json gerado
 
@@ -124,11 +129,32 @@ npx harness init
 harness prompt init-enrich
 
 # 4. Abre Claude Code ou Cursor em modo agente e digita:
-/setup   # a IA orquestra: glossário, regras, armadilhas, skills por domínio
+/harness:setup   # a IA orquestra: glossário, regras, armadilhas, skills por domínio
+# no Cursor: peça para executar o fluxo /setup
 
 # 5. Gera os adapters para as ferramentas ativas
 harness sync
 ```
+
+---
+
+## O que o harness toca no seu projeto
+
+| Caminho | Como |
+|---------|------|
+| `CLAUDE.md`, `.github/copilot-instructions.md` | só o bloco entre `HARNESS:GENERATED:START/END`; o resto é seu |
+| `.claude/skills`, `.cursor/skills`, `.github/skills` | um link por skill (cópia no Windows); skills suas ficam, nome igual é conflito |
+| `.claude/commands/harness/` | comandos gerados (`/harness:review`, `/harness:setup`, ...) |
+| `.cursor/rules/*.mdc`, MCP, mirrors | só arquivos que o harness gerou |
+| `.cursor/hooks.json` | troca só as entradas `_harness`; JSON inválido não é tocado |
+| `.gitignore` | só acrescenta linhas no próprio bloco |
+| `package.json` | não é alterado |
+
+Arquivo gerado e depois editado à mão ganha cópia em `.harness/.state/backups/` antes de ser regravado. `.harness/.state/` fica fora do git: num clone novo, os arquivos gerados que estiverem versionados (`.cursor/rules/*.mdc`, `.claude/commands/harness/`) são reconhecidos pelo formato e, se estiverem defasados, atualizados com cópia de segurança. `harness sync --dry-run` mostra o que seria criado, atualizado, removido ou recusado.
+
+O `token_env` precisa começar por `HARNESS_` ou estar em `HARNESS_ALLOWED_TOKEN_ENVS` (lista separada por vírgula, definida por você no ambiente).
+
+Tokens: `GITHUB_TOKEN` só é enviado a hosts do GitHub por HTTPS; o `token_env` de um escopo e `HARNESS_REGISTRY_TOKEN`, só às URLs configuradas em `registry`.
 
 ---
 
@@ -137,7 +163,7 @@ harness sync
 ```bash
 # Bootstrap e sync
 harness init                    # detecta projeto, cria .harness/
-harness init --force            # reinicializa preservando project-details.json
+harness init --force            # atualiza o scaffold (backup); preserva memória, regras e config
 harness sync                    # regenera adapters para tools ativas
 harness sync --dry-run          # preview sem escrever
 harness sync --only cursor      # só uma tool
@@ -210,6 +236,8 @@ Skills e rule packs têm uma seção protegida que o sync nunca sobrescreve:
 - Regras específicas do seu projeto aqui
 <!-- HARNESS:CUSTOM:END -->
 ```
+
+O resto do arquivo vem da registry. Se você editou fora dessa seção, `skill-sync` e `rule-sync` guardam o arquivo anterior em `.harness/.state/backups/` antes de substituir (o `--dry-run` avisa quais). Sem registro nesta máquina (item instalado por versão anterior, ou clone novo), a cópia é feita na primeira atualização, por segurança.
 
 Para desativar o sync de um item, defina `sync: false` no `## Meta`.
 

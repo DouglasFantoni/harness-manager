@@ -22,7 +22,7 @@ A assertividade cresce porque:
 
 ```bash
 # Na raiz do projeto
-npx harness sync --init
+harness init
 ```
 
 O `--init` detecta automaticamente o projeto e gera o `project-details.json` com base em:
@@ -45,13 +45,13 @@ Após a detecção, o harness **para e pede revisão**:
    • Confirme se todos os commands estão corretos
    • Remova entradas de stack incorretas
 
-   Depois de revisar: npx harness sync
+   Depois de revisar: harness sync
 ```
 
 Depois de revisar:
 
 ```bash
-npx harness sync
+harness sync
 ```
 
 ---
@@ -121,15 +121,6 @@ npx harness sync
 │   ├── metrics.md               ← qualidade ao longo do tempo
 │   └── changelog.md             ← histórico de mudanças no harness
 │
-├── adapters/                    ← gerado pelo sync, nunca edite à mão
-│   ├── cursor/
-│   │   ├── .cursor/rules/
-│   │   └── .cursor/skills/_harness/  ← Agent Skills (espelho de .harness/skills + hooks)
-│   ├── claude-code/
-│   │   └── CLAUDE.md
-│   └── copilot/
-│       └── .github/copilot-instructions.md
-│
 └── sync/                        ← o executável do harness
     ├── index.ts
     └── lib/
@@ -181,12 +172,12 @@ Define quais ferramentas estão ativas e suas capacidades. O sync usa isso para 
   "context_strategy": {
     "always_load": ["core/rules.md", "core/glossary.md"],
     "load_on_demand": ["skills/", "memory/"],
-    "never_load": ["evolution/", "adapters/"]
+    "never_load": ["evolution/", "adapters/", "commands/generated/"]
   }
 }
 ```
 
-- **`tools.cursor.agent_skills_mirror_root`** — caminho relativo à raiz do repo onde o `sync` grava o espelho das Agent Skills (o diretório inteiro é apagado e recriado). Se mudar do padrão, inclua esse caminho no `.gitignore` do projeto.
+- **`tools.cursor.agent_skills_mirror_root`** — caminho relativo à raiz do repo onde o `sync` grava o espelho das Agent Skills (só arquivos gerados pelo harness são atualizados ou removidos). Se mudar do padrão, inclua esse caminho no `.gitignore` do projeto.
 
 ### `project-details.json`
 
@@ -284,7 +275,7 @@ O few-shot bem feito vale mais que mil palavras de regra. Cada arquivo em `bad/`
 
 ## Slash Commands
 
-Commands são definidos uma vez em `commands/shared/` e o sync gera o formato correto para cada tool.
+Commands são definidos uma vez em `commands/shared/`. No Claude Code viram `.claude/commands/harness/<nome>.md` (`/harness:review`; `/harness-update` vira `/harness:update`). No Cursor são regras `.mdc`: peça para executar o fluxo, ex.: "/review".
 
 ### Commands disponíveis
 
@@ -420,7 +411,7 @@ O harness evolui por **ação explícita do usuário**, não automaticamente. Is
 - `harness.config.json`
 - `project-details.json`
 - `core/rules.md`
-- `adapters/` (gerado pelo sync)
+- `commands/generated/` (gerado pelo sync)
 - Qualquer arquivo fora de `.harness/`
 
 ---
@@ -429,21 +420,25 @@ O harness evolui por **ação explícita do usuário**, não automaticamente. Is
 
 ```bash
 # Uso normal — regenera adapters para todas as tools ativas
-npx harness sync
+harness sync
 
 # Primeira vez — detecta o projeto e gera project-details.json
-npx harness sync --init
+harness init
 
 # Mostra o que seria gerado sem escrever nada
-npx harness sync --dry-run
+harness sync --dry-run
 
 # Só uma tool específica
-npx harness sync --only cursor
-npx harness sync --only claude-code
+harness sync --only cursor
+harness sync --only claude-code
 
 # Força regeneração do context.md mesmo sem mudanças detectadas
-npx harness sync --force-context
+harness sync --force-context
 ```
+
+### O que o harness preserva
+
+`init --force` nunca troca `core/`, `memory/`, `evolution/`, `specs/` nem a configuração; o restante do scaffold é atualizado com backup. Fora de `.harness/`, só é sobrescrito o que o próprio harness gerou (em `CLAUDE.md`, só o bloco `HARNESS:GENERATED`).
 
 ### O que o sync nunca sobrescreve
 
@@ -460,18 +455,11 @@ npx harness sync --force-context
 
 ---
 
-## .gitignore recomendado
+## .gitignore
 
-```gitignore
-# Harness — ambiente local
-.harness/memory/sessions.md
-.harness/evolution/proposed/
+O `harness init` cria um bloco próprio (`# >>> AI Harness` ... `# <<< AI Harness`) com os artefatos gerados, e o `sync` só acrescenta linhas nele. `CLAUDE.md`, `.cursor/rules/` e as pastas de skills inteiras ficam fora do bloco porque podem ter conteúdo seu.
 
-# Harness — commitar tudo o mais
-# (incluindo project-details.json em projetos internos)
-```
-
-Se o projeto for open source ou contiver paths sensíveis:
+Se o projeto for open source ou contiver paths sensíveis, ignore também:
 
 ```gitignore
 .harness/project-details.json
@@ -483,7 +471,7 @@ Se o projeto for open source ou contiver paths sensíveis:
 
 ```bash
 # 1. Instala o harness
-npx harness sync --init
+harness init
 
 # 2. Revisa o project-details.json gerado
 # (veja os hints exibidos no terminal)
@@ -493,16 +481,15 @@ npx harness sync --init
 # 5. Cria as skills do seu domínio em skills/{domain}/
 
 # 6. Gera os adapters
-npx harness sync
+harness sync
 
-# 7. Adiciona o script ao package.json
+# 7. Opcional: adiciona o script ao package.json
 ```
 
 ```json
 {
   "scripts": {
-    "harness:sync": "tsx .harness/sync/index.ts",
-    "harness:init": "tsx .harness/sync/index.ts --init"
+    "harness:sync": "harness sync"
   }
 }
 ```
