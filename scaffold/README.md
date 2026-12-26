@@ -121,15 +121,6 @@ harness sync
 │   ├── metrics.md               ← qualidade ao longo do tempo
 │   └── changelog.md             ← histórico de mudanças no harness
 │
-├── adapters/                    ← gerado pelo sync, nunca edite à mão
-│   ├── cursor/
-│   │   ├── .cursor/rules/
-│   │   └── .cursor/skills/_harness/  ← Agent Skills (espelho de .harness/skills + hooks)
-│   ├── claude-code/
-│   │   └── CLAUDE.md
-│   └── copilot/
-│       └── .github/copilot-instructions.md
-│
 └── sync/                        ← o executável do harness
     ├── index.ts
     └── lib/
@@ -181,12 +172,12 @@ Define quais ferramentas estão ativas e suas capacidades. O sync usa isso para 
   "context_strategy": {
     "always_load": ["core/rules.md", "core/glossary.md"],
     "load_on_demand": ["skills/", "memory/"],
-    "never_load": ["evolution/", "adapters/"]
+    "never_load": ["evolution/", "adapters/", "commands/generated/"]
   }
 }
 ```
 
-- **`tools.cursor.agent_skills_mirror_root`** — caminho relativo à raiz do repo onde o `sync` grava o espelho das Agent Skills (o diretório inteiro é apagado e recriado). Se mudar do padrão, inclua esse caminho no `.gitignore` do projeto.
+- **`tools.cursor.agent_skills_mirror_root`** — caminho relativo à raiz do repo onde o `sync` grava o espelho das Agent Skills (só arquivos gerados pelo harness são atualizados ou removidos). Se mudar do padrão, inclua esse caminho no `.gitignore` do projeto.
 
 ### `project-details.json`
 
@@ -284,7 +275,7 @@ O few-shot bem feito vale mais que mil palavras de regra. Cada arquivo em `bad/`
 
 ## Slash Commands
 
-Commands são definidos uma vez em `commands/shared/` e o sync gera o formato correto para cada tool.
+Commands são definidos uma vez em `commands/shared/`. No Claude Code viram `.claude/commands/harness/<nome>.md` (`/harness:review`; `/harness-update` vira `/harness:update`). No Cursor são regras `.mdc`: peça para executar o fluxo, ex.: "/review".
 
 ### Commands disponíveis
 
@@ -420,7 +411,7 @@ O harness evolui por **ação explícita do usuário**, não automaticamente. Is
 - `harness.config.json`
 - `project-details.json`
 - `core/rules.md`
-- `adapters/` (gerado pelo sync)
+- `commands/generated/` (gerado pelo sync)
 - Qualquer arquivo fora de `.harness/`
 
 ---
@@ -445,6 +436,10 @@ harness sync --only claude-code
 harness sync --force-context
 ```
 
+### O que o harness preserva
+
+`init --force` nunca troca `core/`, `memory/`, `evolution/`, `specs/` nem a configuração; o restante do scaffold é atualizado com backup. Fora de `.harness/`, só é sobrescrito o que o próprio harness gerou (em `CLAUDE.md`, só o bloco `HARNESS:GENERATED`).
+
 ### O que o sync nunca sobrescreve
 
 ```
@@ -460,18 +455,11 @@ harness sync --force-context
 
 ---
 
-## .gitignore recomendado
+## .gitignore
 
-```gitignore
-# Harness — ambiente local
-.harness/memory/sessions.md
-.harness/evolution/proposed/
+O `harness init` cria um bloco próprio (`# >>> AI Harness` ... `# <<< AI Harness`) com os artefatos gerados, e o `sync` só acrescenta linhas nele. `CLAUDE.md`, `.cursor/rules/` e as pastas de skills inteiras ficam fora do bloco porque podem ter conteúdo seu.
 
-# Harness — commitar tudo o mais
-# (incluindo project-details.json em projetos internos)
-```
-
-Se o projeto for open source ou contiver paths sensíveis:
+Se o projeto for open source ou contiver paths sensíveis, ignore também:
 
 ```gitignore
 .harness/project-details.json
@@ -495,14 +483,13 @@ harness init
 # 6. Gera os adapters
 harness sync
 
-# 7. Adiciona o script ao package.json
+# 7. Opcional: adiciona o script ao package.json
 ```
 
 ```json
 {
   "scripts": {
-    "harness:sync": "tsx .harness/sync/index.ts",
-    "harness:init": "tsx .harness/sync/index.ts --init"
+    "harness:sync": "harness sync"
   }
 }
 ```

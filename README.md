@@ -63,7 +63,7 @@ Se o seu `package.json` tem `"@ai-harness/cli": "latest"` (adicionado por versõ
 │   │   ├── review.md
 │   │   ├── test.md
 │   │   └── harness-update.md
-│   └── generated/               ← gerado pelo sync, nunca edite à mão
+│   └── generated/               ← cópia gerada pelo sync, nunca edite à mão
 │       ├── cursor/
 │       └── claude-code/
 │
@@ -104,15 +104,6 @@ Se o seu `package.json` tem `"@ai-harness/cli": "latest"` (adicionado por versõ
 │   ├── metrics.md               ← qualidade ao longo do tempo
 │   └── changelog.md             ← histórico de mudanças no harness
 │
-├── adapters/                    ← gerado pelo sync, nunca edite à mão
-│   ├── cursor/
-│   │   ├── .cursor/rules/
-│   │   └── .cursor/skills/_harness/  ← Agent Skills (espelho de .harness/skills + hooks)
-│   ├── claude-code/
-│   │   └── CLAUDE.md
-│   └── copilot/
-│       └── .github/copilot-instructions.md
-│
 └── sync/                        ← o executável do harness
     ├── index.ts
     └── lib/
@@ -132,11 +123,30 @@ harness init
 harness prompt init-enrich
 
 # 4. Abre Claude Code ou Cursor em modo agente e digita:
-/setup   # a IA orquestra: glossário, regras, armadilhas, skills por domínio
+/harness:setup   # a IA orquestra: glossário, regras, armadilhas, skills por domínio
+# no Cursor: peça para executar o fluxo /setup
 
 # 5. Gera os adapters para as ferramentas ativas
 harness sync
 ```
+
+---
+
+## O que o harness toca no seu projeto
+
+| Caminho | Como |
+|---------|------|
+| `CLAUDE.md`, `.github/copilot-instructions.md` | só o bloco entre `HARNESS:GENERATED:START/END`; o resto é seu |
+| `.claude/skills`, `.cursor/skills`, `.github/skills` | um link por skill (cópia no Windows); skills suas ficam, nome igual é conflito |
+| `.claude/commands/harness/` | comandos gerados (`/harness:review`, `/harness:setup`, ...) |
+| `.cursor/rules/*.mdc`, MCP, mirrors | só arquivos que o harness gerou |
+| `.cursor/hooks.json` | troca só as entradas `_harness`; JSON inválido não é tocado |
+| `.gitignore` | só acrescenta linhas no próprio bloco |
+| `package.json` | não é alterado |
+
+Arquivo gerado e depois editado à mão ganha cópia em `.harness/.state/backups/` antes de ser regravado. `harness sync --dry-run` mostra o que seria criado, atualizado, removido ou recusado.
+
+Tokens: `GITHUB_TOKEN` só é enviado a hosts do GitHub por HTTPS; o `token_env` de um escopo e `HARNESS_REGISTRY_TOKEN`, só às URLs configuradas em `registry`.
 
 ---
 
@@ -145,7 +155,7 @@ harness sync
 ```bash
 # Bootstrap e sync
 harness init                    # detecta projeto, cria .harness/
-harness init --force            # reinicializa preservando project-details.json
+harness init --force            # atualiza o scaffold (backup); preserva memória, regras e config
 harness sync                    # regenera adapters para tools ativas
 harness sync --dry-run          # preview sem escrever
 harness sync --only cursor      # só uma tool
