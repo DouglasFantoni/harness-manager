@@ -2,12 +2,12 @@
 
 | Hook | Dispara quando | Bloqueia execução? | Peso ~ |
 |------|---------------|-------------------|--------|
-| `pre-task` | Início de qualquer task | ✅ Sim | ~300 |
-| `post-task` | Conclusão de qualquer task | ❌ Não | ~200 |
-| `on-error` | Qualquer falha ou exceção | ✅ Sim | ~250 |
-| `on-ambiguity` | Input incerto ou conflitante | ✅ Sim | ~150 |
-| `on-skill-load` | Antes de carregar qualquer skill | ❌ Não | ~100 |
-| `on-command` | Antes de executar slash command | ✅ Sim | ~150 |
+| `pre-task` | Início de qualquer task | ✅ Sim | ~180 |
+| `post-task` | Conclusão de qualquer task | ❌ Não | ~230 |
+| `on-error` | Qualquer falha ou exceção | ✅ Sim | ~200 |
+| `on-ambiguity` | Input incerto ou conflitante | ✅ Sim | ~140 |
+| `on-skill-load` | Antes de carregar qualquer skill | ❌ Não | ~80 |
+| `on-command` | Antes de executar slash command | ✅ Sim | ~80 |
 
 ## Regras de carregamento
 

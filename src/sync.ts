@@ -1,4 +1,5 @@
-import { relative } from 'path'
+import { readFile } from 'fs/promises'
+import { relative, resolve } from 'path'
 import { ClaudeCodeAdapter } from './adapters/claude-code.js'
 import { CopilotAdapter } from './adapters/copilot.js'
 import { CursorAdapter } from './adapters/cursor.js'
@@ -12,7 +13,7 @@ import { loadRegistry } from './registry.js'
 import { warnThirdPartyHarnessDep } from './package-check.js'
 import { resetWarnings } from './resolver.js'
 import { OutputWriter, WriteResult, WriteStatus } from './safe-write.js'
-import { generateSkillMinFiles } from './skill-minifier.js'
+import { countTokens, generateSkillMinFiles } from './skill-minifier.js'
 import { linkIgnoreEntries, linkSkills, printLinkResults } from './skills-link.js'
 import type { HarnessConfig, SyncFlags } from './types.js'
 
@@ -137,6 +138,12 @@ export async function runSync(flags: SyncFlags): Promise<void> {
       console.log(`🆕 rule pack detectado: ${r} (meta injetado)`)
     )
     console.log()
+  }
+
+  // Peso real de cada hook (só em memória; o index.json não é regravado)
+  for (const hook of registry.hooks) {
+    const raw = await readFile(resolve(process.cwd(), '.harness/hooks', hook.file), 'utf-8').catch(() => null)
+    if (raw !== null) hook.weight = Math.round((await countTokens(raw)) / 10) * 10
   }
 
   // Gera _index.md legíveis para a IA a partir dos JSONs

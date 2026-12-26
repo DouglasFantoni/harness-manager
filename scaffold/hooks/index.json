@@ -5,7 +5,7 @@
       "file": "pre-task.md",
       "triggers": "Início de qualquer task",
       "blocks": true,
-      "weight": 300,
+      "weight": 180,
       "always_load": true
     },
     {
@@ -13,7 +13,7 @@
       "file": "post-task.md",
       "triggers": "Conclusão de qualquer task",
       "blocks": false,
-      "weight": 200,
+      "weight": 230,
       "always_load": false
     },
     {
@@ -21,7 +21,7 @@
       "file": "on-error.md",
       "triggers": "Qualquer falha ou exceção",
       "blocks": true,
-      "weight": 250,
+      "weight": 200,
       "always_load": true
     },
     {
@@ -29,7 +29,7 @@
       "file": "on-ambiguity.md",
       "triggers": "Input incerto ou conflitante",
       "blocks": true,
-      "weight": 150,
+      "weight": 140,
       "always_load": false
     },
     {
@@ -37,7 +37,7 @@
       "file": "on-skill-load.md",
       "triggers": "Antes de carregar qualquer skill",
       "blocks": false,
-      "weight": 100,
+      "weight": 80,
       "always_load": false
     },
     {
@@ -45,7 +45,7 @@
       "file": "on-command.md",
       "triggers": "Antes de executar slash command",
       "blocks": true,
-      "weight": 150,
+      "weight": 80,
       "always_load": false
     }
   ]
