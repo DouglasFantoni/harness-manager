@@ -15,7 +15,15 @@ import { generateMcpRecommended } from './mcp-recommended.js'
 const LEGACY_MDC =
   /^---\r?\ndescription: .*\r?\nalwaysApply: (true|false)\r?\nglobs: .*\r?\n---\r?\n\r?\n# (Command: \/|Skill auto-carregada: |Harness — )/
 
-const isLegacyMdc = (existing: string) => LEGACY_MDC.test(existing)
+/** Linha que os .mdc gerados levam logo após o frontmatter. */
+const GENERATED_MDC = /^---\r?\n[\s\S]*?\r?\n---\r?\n\r?\n<!-- gerado por harness sync; edite \.harness\/ -->\r?\n/
+
+/**
+ * Reconhece um .mdc do harness sem depender do manifesto, que fica fora do git:
+ * num clone novo os .mdc versionados precisam continuar sendo atualizados.
+ * Sem manifesto não dá para saber se houve edição, então a regravação faz backup.
+ */
+const isLegacyMdc = (existing: string) => LEGACY_MDC.test(existing) || GENERATED_MDC.test(existing)
 
 function getRoot() { return process.cwd() }
 function harnessRoot() { return resolve(getRoot(), '.harness') }

@@ -150,7 +150,7 @@ harness sync
 | `.gitignore` | só acrescenta linhas no próprio bloco |
 | `package.json` | não é alterado |
 
-Arquivo gerado e depois editado à mão ganha cópia em `.harness/.state/backups/` antes de ser regravado. `harness sync --dry-run` mostra o que seria criado, atualizado, removido ou recusado.
+Arquivo gerado e depois editado à mão ganha cópia em `.harness/.state/backups/` antes de ser regravado. `.harness/.state/` fica fora do git: num clone novo, os arquivos gerados que estiverem versionados (`.cursor/rules/*.mdc`, `.claude/commands/harness/`) são reconhecidos pelo formato e, se estiverem defasados, atualizados com cópia de segurança. `harness sync --dry-run` mostra o que seria criado, atualizado, removido ou recusado.
 
 Tokens: `GITHUB_TOKEN` só é enviado a hosts do GitHub por HTTPS; o `token_env` de um escopo e `HARNESS_REGISTRY_TOKEN`, só às URLs configuradas em `registry`.
 

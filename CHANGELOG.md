@@ -23,6 +23,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - `sync --watch` não entra em laço e encerra com Ctrl+C
 - `--help` não executa o comando; flag desconhecida e `--only` errado falham
 - Mirrors não apagam a pasta inteira nem gravam dentro de `.harness/`
+- Clone novo (sem `.harness/.state/`): `.cursor/rules/*.mdc` e `.claude/commands/harness/*.md` versionados voltam a ser atualizados pelo `sync`, com backup
 - Skills remotas sem Meta, falhas de verificação, placeholders crus, hooks acima do orçamento
 
 ### Alterado

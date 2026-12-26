@@ -26,6 +26,17 @@ export interface ClaudeCommand {
   source: string
 }
 
+const ARGUMENTS_LINE = 'Argumentos recebidos: $ARGUMENTS'
+
+/**
+ * Formato dos comandos gerados (frontmatter + linha final de argumentos), para
+ * reconhecê-los sem o manifesto, que fica fora do git: num clone novo um comando
+ * versionado precisa continuar sendo atualizado. A regravação faz backup.
+ */
+function isGeneratedCommand(existing: string): boolean {
+  return /^---\r?\ndescription: /.test(existing) && existing.trimEnd().endsWith(ARGUMENTS_LINE)
+}
+
 /** Comandos de verificação do projeto que um slash command pode rodar sem pedir. */
 const VERIFY_COMMANDS = ['typecheck', 'lint', 'test'] as const
 
@@ -118,7 +129,8 @@ export async function generateClaudeCommands(opts: {
     const file = resolve(dir, `${name}.md`)
     await opts.writer.writeFile(
       file,
-      matter.stringify(`\n${body}\n\nArgumentos recebidos: $ARGUMENTS\n`, frontmatter),
+      matter.stringify(`\n${body}\n\n${ARGUMENTS_LINE}\n`, frontmatter),
+      { isLegacy: isGeneratedCommand },
     )
     files.push(file)
   }
