@@ -2,7 +2,7 @@ import { readdir, readFile } from 'fs/promises'
 import { matter } from '../frontmatter.js'
 import { resolve } from 'path'
 import { resolvePlaceholders } from '../resolver.js'
-import { OutputWriter, withWriter } from '../safe-write.js'
+import { escapesProject, OutputWriter, withWriter } from '../safe-write.js'
 import { minify } from '../skill-minifier.js'
 import type { HookMeta, ProjectDetails, SkillMeta } from '../types.js'
 import { mirrorRootProblem } from './mirror-guard.js'
@@ -62,8 +62,12 @@ export async function mirrorHarnessForCopilot(opts: {
     for (const domain of skillDirs) {
       const skillMd = resolve(skillsDir, domain, 'SKILL.md')
       const minMd = resolve(skillsDir, domain, 'SKILL.min.md')
-      let raw = await readFile(minMd, 'utf-8').catch(() => null)
-      if (!raw) raw = await readFile(skillMd, 'utf-8').catch(() => null)
+      if (await escapesProject(skillMd, projectRoot) || await escapesProject(minMd, projectRoot)) {
+        console.warn(`⚠️  skills/${domain}: link para fora do projeto — não copiado`)
+        continue
+      }
+      // `out.read`: no dry-run, a versão minificada é a que o sync gravaria
+      const raw = (await out.read(minMd)) || (await readFile(skillMd, 'utf-8').catch(() => null))
       if (!raw) continue
 
       const { content } = matter(raw)
@@ -75,7 +79,9 @@ export async function mirrorHarnessForCopilot(opts: {
 
     // Hooks: one file per hook (minified body)
     for (const hook of opts.hooks.filter(h => !h.name.startsWith('_'))) {
-      const raw = await readFile(resolve(harness, 'hooks', hook.file), 'utf-8').catch(() => null)
+      const hookPath = resolve(harness, 'hooks', hook.file)
+      if (await escapesProject(hookPath, projectRoot)) continue
+      const raw = await readFile(hookPath, 'utf-8').catch(() => null)
       if (!raw) continue
       const { content } = matter(raw)
       const compact = minify(content)

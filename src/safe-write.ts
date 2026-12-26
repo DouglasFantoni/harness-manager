@@ -1,6 +1,6 @@
 import { createHash } from 'crypto'
 import { copyFile, lstat, mkdir, readFile, readlink, realpath, rmdir, unlink, writeFile } from 'fs/promises'
-import { dirname, isAbsolute, relative, resolve, sep } from 'path'
+import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'path'
 
 /**
  * Único caminho para gravar arquivos gerados. Regra: conteúdo que o harness não
@@ -78,7 +78,7 @@ export async function resolveReal(abs: string): Promise<string> {
       const link = await readlink(current).catch(() => null)
       if (link !== null) {
         if (++hops > 40) throw new Error(`Links demais em ${abs}`)
-        current = resolve(await resolveReal(dirname(current)), link)
+        current = await followLink(await resolveReal(dirname(current)), link)
         continue
       }
       const parent = dirname(current)
@@ -87,6 +87,20 @@ export async function resolveReal(abs: string): Promise<string> {
       current = parent
     }
   }
+}
+
+/**
+ * Alvo de um link, resolvido como o sistema faz: fora do Windows, um `..` sobe a
+ * partir do destino do link anterior, não do caminho escrito.
+ */
+async function followLink(dir: string, link: string): Promise<string> {
+  if (process.platform === 'win32') return resolve(dir, link)
+  const { root } = parse(link)
+  let current = root || dir
+  for (const part of link.slice(root.length).split('/')) {
+    current = part === '..' ? dirname(await resolveReal(current)) : join(current, part)
+  }
+  return current
 }
 
 /** Falha se gravar em `abs` (seguindo links) sair do projeto. */
@@ -363,6 +377,8 @@ export class OutputWriter {
     const dest = resolve(this.root, STATE_DIR, 'backups', this.stamp, this.key(abs))
     if (!this.dryRun) {
       await this.ensureStateDir()
+      // `backups/` pode ser um link commitado no projeto
+      await assertInsideProject(dest, this.root)
       await mkdir(dirname(dest), { recursive: true })
       await copyFile(abs, dest)
     }
@@ -379,10 +395,10 @@ export class OutputWriter {
     if (this.dryRun || !this.dirty) return
     await this.ensureStateDir()
     const files = Object.fromEntries([...this.files].sort(([a], [b]) => a.localeCompare(b)))
-    await writeFile(
+    await safeWrite(
       resolve(this.root, STATE_DIR, 'generated.json'),
       JSON.stringify({ version: 1, files }, null, 2) + '\n',
-      'utf-8',
+      { root: this.root },
     )
     this.dirty = false
   }
