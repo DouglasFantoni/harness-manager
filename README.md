@@ -252,6 +252,8 @@ Skills e rule packs têm uma seção protegida que o sync nunca sobrescreve:
 <!-- HARNESS:CUSTOM:END -->
 ```
 
+O resto do arquivo vem da registry. Se você editou fora dessa seção, `skill-sync` e `rule-sync` guardam o arquivo anterior em `.harness/.state/backups/` antes de substituir (o `--dry-run` avisa quais). Sem registro nesta máquina (item instalado por versão anterior, ou clone novo), a cópia é feita na primeira atualização, por segurança.
+
 Para desativar o sync de um item, defina `sync: false` no `## Meta`.
 
 ---

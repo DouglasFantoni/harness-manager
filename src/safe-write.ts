@@ -25,6 +25,11 @@ export interface LegacyOptions {
   isLegacy?: (existing: string) => boolean
 }
 
+export interface FileOptions extends LegacyOptions {
+  /** Só a parte do conteúdo cuja edição pede cópia de segurança (padrão: tudo). */
+  fingerprint?: (content: string) => string
+}
+
 interface ManifestEntry {
   sha256: string
   kind: 'file' | 'block'
@@ -119,13 +124,16 @@ export class OutputWriter {
   async writeFile(
     abs: string,
     content: string | Buffer,
-    opts: LegacyOptions = {},
+    opts: FileOptions = {},
   ): Promise<WriteResult> {
     const unsafe = await this.unsafeReason(abs)
     if (unsafe) return this.push({ path: abs, status: 'conflict', reason: unsafe })
 
     const existing = await this.readIfExists(abs)
-    const hash = hashContent(content)
+    const { fingerprint } = opts
+    const track = (data: string | Buffer) =>
+      hashContent(fingerprint ? fingerprint(data.toString('utf-8')) : data)
+    const hash = track(content)
 
     if (existing === null) {
       await this.put(abs, content)
@@ -133,15 +141,14 @@ export class OutputWriter {
       return this.push({ path: abs, status: 'created' })
     }
 
-    const current = hashContent(existing)
-    if (current === hash) {
+    if (hashContent(existing) === hashContent(content)) {
       this.record(abs, hash, 'file')
       return this.push({ path: abs, status: 'unchanged' })
     }
 
     const entry = this.files.get(this.key(abs))
     let backup: string | undefined
-    if (entry?.sha256 !== current) {
+    if (entry?.sha256 !== track(existing)) {
       if (!entry && !opts.isLegacy?.(existing.toString('utf-8'))) {
         return this.push({ path: abs, status: 'conflict', reason: NOT_OURS })
       }

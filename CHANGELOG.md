@@ -21,6 +21,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - Buscas remotas têm tempo limite de 30s
 
 ### Corrigido
+- `skill-sync` e `rule-sync` não perdem mais edições feitas fora do bloco `HARNESS:CUSTOM`: antes de substituir, guardam cópia em `.harness/.state/backups/` (`--dry-run` avisa). Itens sem registro nesta máquina (instalados antes, ou clone novo) ganham cópia na primeira atualização
 - `init`/`sync` preservam skills, `CLAUDE.md`, regras do Cursor e `hooks.json` existentes
 - `init --force` preserva memória, regras, specs e configuração
 - `sync --watch` não entra em laço e encerra com Ctrl+C
