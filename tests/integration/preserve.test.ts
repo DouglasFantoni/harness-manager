@@ -122,3 +122,14 @@ describe('.gitignore', () => {
     expect(lines.filter(l => l.startsWith('# >>> AI Harness'))).toHaveLength(1)
   })
 })
+
+describe('contexto gerado a partir do scaffold', () => {
+  it('CLAUDE.md fica abaixo de 8 KB e o medidor inclui o arquivo', async () => {
+    const out: string[] = []
+    vi.mocked(console.log).mockImplementation((...a) => { out.push(a.join(' ')) })
+    await sync()
+    expect((await stat(at('CLAUDE.md'))).size).toBeLessThan(8 * 1024)
+    expect(out.join('\n')).toMatch(/claude-code: \d+ \/ \d+ tokens — CLAUDE\.md/)
+    expect((await readdir(at('.claude/commands/harness'))).sort()).toContain('update.md')
+  })
+})

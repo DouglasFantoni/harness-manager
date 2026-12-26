@@ -123,7 +123,7 @@ describe('runSync', () => {
     it('placeholders resolvidos nos arquivos gerados', async () => {
       const { runSync } = await import('../../src/sync.js')
       await runSync({ dryRun: false, forceContext: false })
-      const content = await readFile(resolve(TMP, 'CLAUDE.md'), 'utf-8')
+      const content = await readFile(resolve(TMP, '.claude/commands/harness/fix.md'), 'utf-8')
       expect(content).toContain('pnpm typecheck')
       expect(content).not.toContain('{{commands.typecheck}}')
     })

@@ -166,6 +166,7 @@ export async function runSync(flags: SyncFlags): Promise<void> {
   const skillsLinkActive = !!config.skills
 
   const ruleFiles: string[] = []
+  const alwaysOn: Record<string, string[]> = {}
 
   for (const [toolName, toolConfig] of toolEntries) {
     const AdapterClass = ADAPTERS[toolName as ToolName]
@@ -181,6 +182,7 @@ export async function runSync(flags: SyncFlags): Promise<void> {
 
     const result = await adapter.generate(flags.dryRun, writer)
     ruleFiles.push(...result.files.filter(f => f.endsWith('.mdc')))
+    alwaysOn[toolName] = result.alwaysOn ?? []
 
     const icon = flags.dryRun ? '🔍' : '✅'
     console.log(`${icon} ${toolName}:`)
@@ -214,7 +216,7 @@ export async function runSync(flags: SyncFlags): Promise<void> {
   printResultsSummary(writer.results, flags.dryRun)
 
   if (!flags.dryRun) {
-    await printContextBudgetWarnings(config)
+    await printContextBudgetWarnings(config, alwaysOn)
   }
 
   } finally {

@@ -77,7 +77,7 @@ export async function runInit(args: string[]): Promise<void> {
     console.log('   1. Revise .harness/project-details.json')
     console.log('   2. Use a IA para popular o harness automaticamente:')
     console.log('      → Abra o Claude Code ou Cursor em modo agente')
-    console.log('      → Digite: /setup')
+    console.log('      → Digite: /harness:setup (no Cursor, peça para executar o fluxo /setup)')
     console.log('      → A IA orquestra tudo: glossário, regras, armadilhas e skills')
     console.log('\n   Ou enriqueça manualmente passo a passo:')
     console.log('      harness prompt init-enrich')

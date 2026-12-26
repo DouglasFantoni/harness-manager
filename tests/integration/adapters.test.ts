@@ -403,11 +403,13 @@ describe('ClaudeCodeAdapter', () => {
     expect(content).toContain('typecheck')
   })
 
-  it('resolve placeholders no CLAUDE.md', async () => {
+  it('gera comandos em .claude/commands/harness/ com placeholders resolvidos', async () => {
     const { ClaudeCodeAdapter } = await import('../../src/adapters/claude-code.js')
     const adapter = new ClaudeCodeAdapter(claudeConfig, project, registry)
     await adapter.generate()
-    const content = await readFile(resolve(TMP, 'CLAUDE.md'), 'utf-8')
+    const content = await readFile(resolve(TMP, '.claude/commands/harness/review.md'), 'utf-8')
+    expect(content.startsWith('---\ndescription: Code review\n---')).toBe(true)
+    expect(content).toContain('Argumentos recebidos: $ARGUMENTS')
     expect(content).toContain('pnpm typecheck')
     expect(content).not.toContain('{{commands.typecheck}}')
   })
@@ -418,8 +420,22 @@ describe('ClaudeCodeAdapter', () => {
     await adapter.generate()
     const content = await readFile(resolve(TMP, 'CLAUDE.md'), 'utf-8')
     // /review e /fix suportam claude-code; /explain só copilot
-    expect(content).toContain('/review')
-    expect(content).not.toContain('/explain')
+    expect(content).toContain('`/harness:review`: Code review')
+    expect(content).not.toContain('/harness:explain')
+    expect(content).not.toContain('Run pnpm typecheck')
+    expect(await fileExists(resolve(TMP, '.claude/commands/harness/explain.md'))).toBe(false)
+  })
+
+  it('remove o comando apagado e preserva o da pessoa', async () => {
+    const { ClaudeCodeAdapter } = await import('../../src/adapters/claude-code.js')
+    const mine = resolve(TMP, '.claude/commands/meu.md')
+    await mkdir(resolve(TMP, '.claude/commands'), { recursive: true })
+    await writeFile(mine, 'meu')
+    await new ClaudeCodeAdapter(claudeConfig, project, registry).generate()
+    const fewer = { ...registry, commands: registry.commands.filter(c => c.name !== '/fix') }
+    await new ClaudeCodeAdapter(claudeConfig, project, fewer).generate()
+    expect(await fileExists(resolve(TMP, '.claude/commands/harness/fix.md'))).toBe(false)
+    expect(await readFile(mine, 'utf-8')).toBe('meu')
   })
 
   it('gera cópia em generated/claude-code/', async () => {
