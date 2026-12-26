@@ -9,7 +9,6 @@ import {
     parsePackageRef,
     resolveSkillChangelogUrl,
     resolveSkillUrl,
-    scopeTokenEnv,
 } from '../registry-remote.js'
 
 function harnessDir() { return resolve(process.cwd(), '.harness') }
@@ -93,7 +92,7 @@ export async function runSkillAdd(args: string[]): Promise<void> {
 
   let remote: string
   try {
-    remote = await fetchRegistryText(url, { tokenEnv: scopeTokenEnv(ref, registryConfig) })
+    remote = await fetchRegistryText(url, { config: registryConfig, scope: ref.scope })
   } catch {
     console.error(`❌ Skill "${input}" não encontrada na registry.`)
     console.log(`   URL tentada: ${url}`)
@@ -155,7 +154,8 @@ async function syncSkill(name: string, dryRun: boolean): Promise<SyncResult> {
   let remote: string
   try {
     remote = await fetchRegistryText(meta.source, {
-      tokenEnv: tokenEnvForSkillMeta(meta, registryConfig),
+      config: registryConfig,
+      scope: scopeOf(meta),
     })
   } catch (err: unknown) {
     return { skill: name, status: 'error', error: err instanceof Error ? err.message : String(err) }
@@ -209,8 +209,9 @@ async function checkUpdates(target?: string): Promise<void> {
     try {
       const registryConfig = await loadRegistryConfig()
       const remote = await fetchRegistryText(meta.source, {
-        tokenEnv: tokenEnvForSkillMeta(meta, registryConfig),
-      })
+      config: registryConfig,
+      scope: scopeOf(meta),
+    })
       const remoteVersion = extractVersion(remote)
       const semver = compareSemver(meta.version, remoteVersion)
 
@@ -397,16 +398,12 @@ function printSyncResults(results: SyncResult[], dryRun: boolean): void {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function tokenEnvForSkillMeta(
-  meta: SkillMeta,
-  config: Awaited<ReturnType<typeof loadRegistryConfig>>,
-): string | undefined {
-  if (!meta.registry_ref) return undefined
+function scopeOf(meta: SkillMeta): string | null {
+  if (!meta.registry_ref) return null
   try {
-    const ref = parsePackageRef(meta.registry_ref)
-    return scopeTokenEnv(ref, config)
+    return parsePackageRef(meta.registry_ref).scope
   } catch {
-    return undefined
+    return null
   }
 }
 
@@ -420,7 +417,8 @@ async function logChangelogIfPresent(
   if (!changelogUrl) return
   try {
     const body = await fetchRegistryText(changelogUrl, {
-      tokenEnv: tokenEnvForSkillMeta(meta, config),
+      config: config,
+      scope: scopeOf(meta),
     })
     const preview = body.trim().split('\n').slice(0, 12).join('\n')
     console.log(`\n   CHANGELOG (preview):\n${preview}\n`)

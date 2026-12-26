@@ -9,7 +9,6 @@ import {
     parsePackageRef,
     resolveRuleChangelogUrl,
     resolveRulePackUrl,
-    scopeTokenEnv,
 } from '../registry-remote.js'
 
 function harnessDir()  { return resolve(process.cwd(), '.harness') }
@@ -91,7 +90,7 @@ export async function runRuleAdd(args: string[]): Promise<void> {
 
   let remote: string
   try {
-    remote = await fetchRegistryText(url, { tokenEnv: scopeTokenEnv(ref, registryConfig) })
+    remote = await fetchRegistryText(url, { config: registryConfig, scope: ref.scope })
   } catch {
     console.error(`❌ Rule pack "${input}" não encontrado na registry.`)
     console.log(`   URL tentada: ${url}`)
@@ -151,7 +150,8 @@ async function syncPack(name: string, dryRun: boolean): Promise<SyncResult> {
   let remote: string
   try {
     remote = await fetchRegistryText(meta.source, {
-      tokenEnv: tokenEnvForRuleMeta(meta, registryConfig),
+      config: registryConfig,
+      scope: scopeOf(meta),
     })
   } catch (err: unknown) {
     return { pack: name, status: 'error', error: err instanceof Error ? err.message : String(err) }
@@ -203,8 +203,9 @@ async function checkUpdates(target?: string): Promise<void> {
     try {
       const registryConfig = await loadRegistryConfig()
       const remote = await fetchRegistryText(meta.source, {
-        tokenEnv: tokenEnvForRuleMeta(meta, registryConfig),
-      })
+      config: registryConfig,
+      scope: scopeOf(meta),
+    })
       const remoteVersion = extractVersion(remote)
       const semver = compareSemver(meta.version, remoteVersion)
 
@@ -366,16 +367,12 @@ async function listRulePacks(): Promise<string[]> {
   }
 }
 
-function tokenEnvForRuleMeta(
-  meta: RuleMeta,
-  config: Awaited<ReturnType<typeof loadRegistryConfig>>,
-): string | undefined {
-  if (!meta.registry_ref) return undefined
+function scopeOf(meta: RuleMeta): string | null {
+  if (!meta.registry_ref) return null
   try {
-    const ref = parsePackageRef(meta.registry_ref)
-    return scopeTokenEnv(ref, config)
+    return parsePackageRef(meta.registry_ref).scope
   } catch {
-    return undefined
+    return null
   }
 }
 
@@ -389,7 +386,8 @@ async function logRuleChangelogIfPresent(
   if (!changelogUrl) return
   try {
     const body = await fetchRegistryText(changelogUrl, {
-      tokenEnv: tokenEnvForRuleMeta(meta, config),
+      config: config,
+      scope: scopeOf(meta),
     })
     const preview = body.trim().split('\n').slice(0, 12).join('\n')
     console.log(`\n   CHANGELOG (preview):\n${preview}\n`)

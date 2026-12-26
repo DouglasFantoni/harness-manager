@@ -163,38 +163,100 @@ export function formatSemverWarning(
   )
 }
 
-export async function fetchRegistryText(
-  url: string,
-  options?: { tokenEnv?: string },
-): Promise<string> {
-  const headers: Record<string, string> = {
-    Accept: 'text/plain, text/markdown, application/json, */*',
-  }
+const GITHUB_HOSTS = new Set(['github.com', 'raw.githubusercontent.com', 'api.github.com'])
+const MAX_REDIRECTS = 5
 
-  const token =
-    (options?.tokenEnv && process.env[options.tokenEnv]) ||
-    process.env.HARNESS_REGISTRY_TOKEN ||
-    process.env.GITHUB_TOKEN
-
-  if (token) {
-    headers.Authorization = `Bearer ${token}`
+/** A URL está sob a base? Compara origem e caminho, nunca o texto cru. */
+export function isUnderBase(url: string, base: string): boolean {
+  try {
+    const u = new URL(url)
+    const b = new URL(base)
+    if (u.origin !== b.origin || u.username || u.password || b.username || b.password) return false
+    const path = b.pathname.replace(/\/+$/, '')
+    return u.pathname === path || u.pathname.startsWith(`${path}/`)
+  } catch {
+    return false
   }
-
-  const res = await fetch(url, { headers })
-  if (!res.ok) {
-    const hint =
-      res.status === 401 || res.status === 403
-        ? ' — para registry privada, defina GITHUB_TOKEN ou HARNESS_REGISTRY_TOKEN'
-        : ''
-    throw new Error(`HTTP ${res.status} — ${url}${hint}`)
-  }
-  return res.text()
 }
 
-/** Token env for scoped registry (falls back to global env vars). */
-export function scopeTokenEnv(ref: PackageRef, config: RegistryConfig): string | undefined {
-  if (!ref.scope) return undefined
-  return config.scopes?.[ref.scope]?.token_env
+export interface AuthOptions {
+  config: RegistryConfig
+  scope?: string | null
+}
+
+/** Cada token só vai para o seu destino, e apenas por HTTPS. */
+export function resolveAuthToken(url: string, opts: AuthOptions): string | undefined {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return undefined
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return undefined
+
+  const { config } = opts
+  const under = (bases: Array<string | undefined>) => bases.some(b => b && isUnderBase(url, b))
+
+  const scope = opts.scope ? config.scopes?.[opts.scope] : undefined
+  if (scope?.token_env && process.env[scope.token_env] &&
+      under([scope.skills_base_url, scope.rules_base_url])) {
+    return process.env[scope.token_env]
+  }
+
+  const configured = [
+    config.skills_base_url,
+    config.rules_base_url,
+    config.manifest_url,
+    ...Object.values(config.scopes ?? {}).flatMap(s => [s.skills_base_url, s.rules_base_url]),
+  ]
+  if (process.env.HARNESS_REGISTRY_TOKEN && under(configured)) {
+    return process.env.HARNESS_REGISTRY_TOKEN
+  }
+
+  if (GITHUB_HOSTS.has(parsed.hostname) && !parsed.port) return process.env.GITHUB_TOKEN || undefined
+  return undefined
+}
+
+export async function fetchRegistryText(url: string, opts: AuthOptions): Promise<string> {
+  let current = url
+  if (/^http:/i.test(current)) {
+    console.warn(`⚠️  ${current}: sem HTTPS — nenhum token é enviado`)
+  }
+
+  // redirecionamento manual: o token é recalculado a cada destino
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const headers: Record<string, string> = {
+      Accept: 'text/plain, text/markdown, application/json, */*',
+    }
+    const token = resolveAuthToken(current, opts)
+    if (token) headers.Authorization = `Bearer ${token}`
+
+    const res = await fetch(current, { headers, redirect: 'manual' })
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location')
+      if (!location) throw new Error(`HTTP ${res.status} sem Location — ${current}`)
+      const next = new URL(location, current)
+      if (next.protocol !== 'https:' && /^https:/i.test(current)) {
+        throw new Error(`Redirecionamento de HTTPS para ${next.protocol} recusado — ${current}`)
+      }
+      current = next.href
+      continue
+    }
+
+    if (!res.ok) {
+      const hint =
+        res.status === 401 || res.status === 403
+          ? token
+            ? ' — o token enviado não tem acesso'
+            : ' — nenhum token foi enviado: HARNESS_REGISTRY_TOKEN e token_env só valem para as URLs ' +
+              'configuradas em registry, GITHUB_TOKEN só para hosts do GitHub, sempre por HTTPS'
+          : ''
+      throw new Error(`HTTP ${res.status} — ${current}${hint}`)
+    }
+    return res.text()
+  }
+  throw new Error(`Redirecionamentos demais — ${url}`)
 }
 
 function parseSemver(v: string): { major: number; minor: number; patch: number } | null {
