@@ -4,7 +4,7 @@ import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runInit } from '../../src/commands/init.js'
-import { findThirdPartyHarnessDep } from '../../src/package-check.js'
+import { findThirdPartyHarnessDep, runsThirdPartyHarness } from '../../src/package-check.js'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..')
 let root: string
@@ -29,6 +29,21 @@ describe('pacote de terceiro', () => {
       await setPkg(ok)
       expect(await findThirdPartyHarnessDep(root)).toEqual([])
     }
+  })
+
+  it('reconhece comandos que baixam o pacote do npm', () => {
+    const run = (runner: string, rest: string) => runsThirdPartyHarness(`${runner} ${rest}`)
+    for (const rest of ['harness sync', '-y harness', '@ai-harness/cli@latest init', 'harness-manager']) {
+      expect(run('npx', rest), rest).toBe(true)
+    }
+    expect(run('pnpm dlx', 'harness')).toBe(true)
+    for (const rest of ['harness-outro', '--no-install harness', 'eslint harness', '-p ./x.tgz harness']) {
+      expect(run('npx', rest), rest).toBe(false)
+    }
+    expect(runsThirdPartyHarness('pnpm exec harness sync')).toBe(false)
+    // instalado localmente: só o dlx ignora a cópia local
+    expect(runsThirdPartyHarness(['npx', 'harness'].join(' '), true)).toBe(false)
+    expect(runsThirdPartyHarness('pnpm dlx harness', true)).toBe(true)
   })
 
   it('init não altera o package.json', async () => {

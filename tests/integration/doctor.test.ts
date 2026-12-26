@@ -1,0 +1,341 @@
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, writeFile } from 'fs/promises'
+import { tmpdir } from 'os'
+import { dirname, join } from 'path'
+import { fileURLToPath } from 'url'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { formatDoctorReport, runDoctor } from '../../src/commands/doctor.js'
+import { diagnose } from '../../src/doctor/index.js'
+import { runSync } from '../../src/sync.js'
+
+const SCAFFOLD = join(dirname(fileURLToPath(import.meta.url)), '../../scaffold')
+
+let root: string
+let log: ReturnType<typeof vi.spyOn>
+const at = (...p: string[]) => join(root, ...p)
+const read = (p: string) => readFile(at(p), 'utf-8')
+const put = async (p: string, content: string) => {
+  await mkdir(dirname(at(p)), { recursive: true })
+  await writeFile(at(p), content)
+}
+const editJson = async (p: string, mutate: (v: any) => void) => {
+  const value = JSON.parse(await read(p))
+  mutate(value)
+  await put(p, JSON.stringify(value, null, 2))
+}
+const configure = (mutate: (c: any) => void) => editJson('.harness/harness.config.json', mutate)
+const sync = () => runSync({ dryRun: false, forceContext: false })
+const find = async (id: string) => (await diagnose()).findings.find(f => f.id === id)
+
+/** Caminho, conteúdo (ou alvo do link) e mtime de tudo no projeto. */
+async function snapshot(): Promise<string[]> {
+  const out: string[] = []
+  for (const e of await readdir(root, { recursive: true, withFileTypes: true })) {
+    const path = join(e.parentPath, e.name)
+    const { mtimeMs } = await lstat(path)
+    const body = e.isSymbolicLink() ? await readlink(path) : e.isFile() ? await readFile(path, 'utf-8') : ''
+    out.push(`${path}|${mtimeMs}|${body}`)
+  }
+  return out.sort()
+}
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'harness-doctor-'))
+  vi.spyOn(process, 'cwd').mockReturnValue(root)
+  log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  await cp(SCAFFOLD, at('.harness'), { recursive: true })
+  // projeto completo: nada a apontar depois do sync
+  await put('.harness/project-details.json', JSON.stringify({
+    project: { name: 'demo', description: 'demo', type: 'single', stack: { backend: [], frontend: [], infra: [] } },
+    structure: { root: '.', apps: [], packages: [], shared: [] },
+    commands: {
+      lint: 'l', test: 't', typecheck: 'tc', build: 'b', dev: 'd', custom: { testCoverage: 'c' },
+    },
+    conventions: { branch_pattern: 'x', commit_pattern: 'y', pr_template: 'z' },
+    context_hints: { entry_points: [], avoid_paths: [], critical_files: [] },
+  }))
+})
+afterEach(async () => {
+  vi.restoreAllMocks()
+  process.exitCode = undefined
+  await rm(root, { recursive: true, force: true })
+})
+
+describe('harness doctor', () => {
+  it('instalação em dia não tem erro nem aviso', async () => {
+    await sync()
+    const report = await diagnose()
+    expect(report.findings.filter(f => f.severity !== 'info')).toEqual([])
+    expect(report.ok).toBe(true)
+    expect(formatDoctorReport(report)).toContain('✅ Nenhum problema encontrado')
+  })
+
+  it('não grava nada, antes ou depois do sync, nem com problemas', async () => {
+    let before = await snapshot()
+    await diagnose()
+    expect(await snapshot()).toEqual(before)
+
+    await sync()
+    await put('.harness/skills/nova/SKILL.md', '# Skill: nova\n')
+    await put('CLAUDE.md', 'editado\n')
+    await rm(at('.harness/skills/spec-reader'), { recursive: true })
+    before = await snapshot()
+    await diagnose()
+    expect(await snapshot()).toEqual(before)
+  })
+
+  it('todo achado diz como resolver', async () => {
+    await put('package.json', '{"devDependencies":{"@ai-harness/cli":"latest"}}')
+    const { findings } = await diagnose()
+    expect(findings.length).toBeGreaterThan(1)
+    for (const f of findings) expect(f.fix, f.id).toBeTruthy()
+    expect(findings[0].severity).toBe('error')
+  })
+
+  it('sem .harness/ aponta a instalação, e ainda o pacote de terceiro', async () => {
+    await rm(at('.harness'), { recursive: true })
+    await put('package.json', '{"dependencies":{"@ai-harness/cli":"latest"}}')
+    const { findings, ok } = await diagnose()
+    expect(findings.map(f => f.id)).toEqual(['harness-missing', 'third-party-package'])
+    expect(ok).toBe(false)
+  })
+})
+
+describe('doctor: pacote de terceiro', () => {
+  it('encontra em workspaces, scripts, workflows e node_modules', async () => {
+    await editJson('.harness/project-details.json', p => { p.structure.apps = ['apps/web'] })
+    await put('apps/web/package.json', '{"devDependencies":{"@ai-harness/cli":"^0.1.0"}}')
+    await put('package.json', JSON.stringify({ scripts: { ctx: 'npx -y harness sync', ok: 'harness sync' } }))
+    await put('.github/workflows/ci.yml', '# npx harness\n- run: pnpm dlx @ai-harness/cli sync\n')
+    await put('node_modules/@ai-harness/cli/package.json', '{"version":"0.1.0"}')
+
+    expect((await find('third-party-package'))?.paths).toEqual([
+      'apps/web/package.json: @ai-harness/cli@^0.1.0 (devDependencies)',
+    ])
+    expect((await find('third-party-npx'))?.paths).toEqual([
+      '.github/workflows/ci.yml:2', 'package.json: script "ctx"',
+    ])
+    expect((await find('third-party-installed'))?.paths).toEqual(['node_modules/@ai-harness/cli'])
+  })
+
+  it('aceita a instalação a partir do código', async () => {
+    await put('package.json', JSON.stringify({
+      scripts: { ctx: 'npx harness sync' },
+      devDependencies: { '@ai-harness/cli': 'file:../harness.tgz' },
+    }))
+    await put('node_modules/@ai-harness/cli/package.json', '{"version":"1.0.0"}')
+    expect((await diagnose()).findings.filter(f => f.id.startsWith('third-party'))).toEqual([])
+  })
+
+  it('não imprime credencial da URL da dependência', async () => {
+    await put('package.json', '{"dependencies":{"@ai-harness/cli":"git+https://segredo@example.test/x"}}')
+    expect(JSON.stringify(await diagnose())).not.toContain('segredo')
+  })
+})
+
+describe('doctor: configuração', () => {
+  it('JSON inválido, ausente ou sem a lista esperada é erro com o caminho', async () => {
+    await put('.harness/harness.config.json', '{')
+    await put('.harness/hooks/index.json', '{}')
+    await rm(at('.harness/project-details.json'))
+    expect((await find('invalid-json'))?.paths).toEqual([
+      '.harness/harness.config.json: JSON inválido',
+      '.harness/hooks/index.json: formato inesperado',
+      '.harness/project-details.json: não existe',
+    ])
+  })
+
+  it('config inválida e manifesto ilegível', async () => {
+    await put('.harness/.state/generated.json', 'x')
+    expect((await find('invalid-manifest'))?.severity).toBe('warning')
+    await configure(c => { c.skills.targets = [] })
+    expect((await find('invalid-config'))?.severity).toBe('error')
+  })
+
+  it('sync que lançaria erro vira achado', async () => {
+    await configure(c => { c.skills.source = '.harness/nao-existe' })
+    expect((await find('sync-fails'))?.message).toContain('nao-existe')
+  })
+
+  it('registry: HTTP, credencial (sem imprimir) e token ausente', async () => {
+    await configure(c => {
+      c.registry.skills_base_url = 'http://example.test/skills'
+      c.registry.scopes = {
+        org: { skills_base_url: 'https://user:segredo@example.test/s', token_env: 'HARNESS_TEST_UNSET' },
+      }
+    })
+    const report = await diagnose()
+    const byId = Object.fromEntries(report.findings.map(f => [f.id, f]))
+    expect(byId['registry-http'].paths).toEqual(['registry.skills_base_url'])
+    expect(byId['registry-credentials'].severity).toBe('error')
+    expect(byId['registry-token'].severity).toBe('info')
+    expect(JSON.stringify(report)).not.toContain('segredo')
+  })
+
+  it('ferramentas, arquivos registrados, caminhos e placeholders', async () => {
+    await configure(c => {
+      c.tools.cursor.enabled = c.tools['claude-code'].enabled = false
+      c.tools.outra = { enabled: true, context_tokens_est: 1000 }
+    })
+    await editJson('.harness/project-details.json', p => {
+      p.context_hints.critical_files = ['src/sumiu.ts', 'src/**/*.ts']
+    })
+    await rm(at('.harness/hooks/post-task.md'))
+    expect((await find('unknown-tool'))?.message).toContain('outra')
+    expect((await find('missing-file'))?.paths).toEqual(['.harness/hooks/post-task.md'])
+    expect((await find('project-paths'))?.paths).toEqual(['src/sumiu.ts'])
+
+    await configure(c => { c.tools['claude-code'].enabled = true; delete c.tools.outra })
+    await editJson('.harness/project-details.json', p => { p.commands.lint = '' })
+    expect((await find('placeholders'))?.paths).toContain('commands.lint')
+    await configure(c => { c.tools['claude-code'].enabled = false })
+    expect(await find('no-tools')).toBeDefined()
+  })
+
+  it('context_file separado precisa ser importado', async () => {
+    await configure(c => { c.tools['claude-code'].context_file = '.claude/harness.md' })
+    await put('CLAUDE.md', 'veja `.claude/harness.md`\n')
+    expect((await find('context-not-imported'))?.fix).toContain('@.claude/harness.md')
+    await put('CLAUDE.md', 'regras\n\n@./.claude/harness.md\n')
+    expect(await find('context-not-imported')).toBeUndefined()
+    await rm(at('CLAUDE.md'))
+    await put('.claude/CLAUDE.md', '@harness.md\n')
+    expect(await find('context-not-imported')).toBeUndefined()
+  })
+
+  it('orçamento de contexto', async () => {
+    await sync()
+    await configure(c => { c.tools['claude-code'].context_tokens_est = 1000 })
+    expect((await find('context-budget'))?.paths?.[0]).toContain('CLAUDE.md')
+    expect((await find('hooks-budget'))?.paths?.[0]).toContain('claude-code')
+  })
+})
+
+describe('doctor: arquivos gerados', () => {
+  beforeEach(sync)
+
+  it('desatualizado, editado à mão e fora do index', async () => {
+    await put('.harness/commands/shared/review.md', (await read('.harness/commands/shared/review.md')) + '\nnovo\n')
+    await put('.claude/commands/harness/fix.md', 'mexido')
+    await put('.harness/skills/nova/SKILL.md', '# Skill: nova\n')
+    expect((await find('outdated'))?.paths).toEqual(expect.arrayContaining([
+      '.claude/commands/harness/review.md', '.claude/skills/nova', '.harness/skills/nova/SKILL.min.md',
+    ]))
+    expect((await find('edited-generated'))?.paths).toEqual(['.claude/commands/harness/fix.md'])
+    expect((await find('unregistered'))?.paths).toEqual(['.harness/skills/nova'])
+
+    await sync()
+    const { findings } = await diagnose()
+    expect(findings.filter(f => f.severity !== 'info')).toEqual([])
+  })
+
+  it('o que o sync não consegue atualizar é erro', async () => {
+    await put('.cursor/hooks.json', '{ // x\n}')
+    await put('CLAUDE.md', (await read('CLAUDE.md')).replace('<!-- HARNESS:GENERATED:END -->', ''))
+    const blocked = await find('sync-blocked')
+    expect(blocked?.severity).toBe('error')
+    expect(blocked?.paths?.map(p => p.split(':')[0])).toEqual(['.cursor/hooks.json', 'CLAUDE.md'])
+  })
+
+  it('arquivo e skill da pessoa com o mesmo nome são avisos', async () => {
+    await rm(at('.harness/.state'), { recursive: true })
+    await put('.cursor/rules/cmd-review.mdc', 'minha regra')
+    await rm(at('.claude/skills/spec-reader'))
+    await put('.claude/skills/spec-reader/SKILL.md', 'minha')
+    expect((await find('file-conflict'))?.paths).toHaveLength(1)
+    const skill = await find('skill-conflict')
+    expect(skill?.severity).toBe('warning')
+    expect(skill?.paths?.[0]).toContain('.claude/skills/spec-reader')
+  })
+
+  it('gerado sem registro (clone novo) não é confundido com arquivo da pessoa', async () => {
+    await rm(at('.harness/.state'), { recursive: true })
+    await put('.harness/commands/shared/review.md', (await read('.harness/commands/shared/review.md')) + '\nnovo\n')
+    expect((await find('unrecorded-generated'))?.paths).toEqual([
+      '.claude/commands/harness/review.md', '.cursor/rules/cmd-review.mdc',
+    ])
+    expect(await find('file-conflict')).toBeUndefined()
+  })
+
+  it('ferramenta desligada deixa órfãos', async () => {
+    await configure(c => { c.tools['claude-code'].enabled = false })
+    const orphans = await find('orphan-generated')
+    expect(orphans?.paths).toEqual(expect.arrayContaining(['CLAUDE.md', '.claude/commands/harness/fix.md']))
+    expect(orphans?.paths?.some(p => p.startsWith('.cursor/') || p.startsWith('.harness/'))).toBe(false)
+  })
+})
+
+describe('doctor: instalações antigas', () => {
+  const OLD_MDC = '---\ndescription: x\nalwaysApply: false\nglobs: []\n---\n\n# Command: /velho\n'
+
+  it('formato antigo, regra órfã e mirrors', async () => {
+    await put('CLAUDE.md', '# CLAUDE.md — x\n\n> Gerado pelo harness sync. Não edite manualmente.\nvelho')
+    await put('.cursor/rules/cmd-velho.mdc', OLD_MDC)
+    await put('.cursor/rules/minha.mdc', 'minha')
+    await put('.cursor/skills/_harness/skills/x/SKILL.md', 'x')
+    await put('.harness/skills/_harness/x.md', 'x')
+    expect((await find('legacy-format'))?.paths).toContain('CLAUDE.md')
+    expect((await find('legacy-leftover'))?.paths).toEqual([
+      '.cursor/rules/cmd-velho.mdc', '.cursor/skills/_harness', '.harness/skills/_harness',
+    ])
+  })
+
+  it('link da pasta inteira é só informação; link quebrado é aviso', async () => {
+    await mkdir(at('.claude'))
+    await symlink('../.harness/skills', at('.claude/skills'), 'dir')
+    await mkdir(at('.github/skills'), { recursive: true })
+    await symlink('../../nada', at('.github/skills/outra'), 'dir')
+    expect(await find('legacy-folder-link')).toMatchObject({ severity: 'info', paths: ['.claude/skills'] })
+    expect(await find('broken-link')).toMatchObject({ severity: 'warning', paths: ['.github/skills/outra'] })
+  })
+
+  it('mirror que cairia dentro da fonte por link antigo é erro', async () => {
+    await configure(c => { delete c.skills })
+    await mkdir(at('.cursor'))
+    await symlink('../.harness/skills', at('.cursor/skills'), 'dir')
+    expect((await find('sync-blocked'))?.paths?.[0]).toContain('.harness/')
+  })
+
+  it('.gitignore antigo escondendo CLAUDE.md da pessoa', async () => {
+    await put('.gitignore', '# AI Harness — gerado pelo sync\nCLAUDE.md\n')
+    await put('CLAUDE.md', 'meu texto\n')
+    expect((await find('legacy-gitignore'))?.paths).toEqual(['CLAUDE.md'])
+  })
+})
+
+describe('doctor: saída', () => {
+  const run = async (...args: string[]) => {
+    process.exitCode = undefined
+    log.mockClear()
+    await runDoctor(args)
+    return { code: process.exitCode ?? 0, out: String(log.mock.calls[0][0]), calls: log.mock.calls.length }
+  }
+
+  it('código 1 com erro; aviso só com --strict; info nunca', async () => {
+    await sync()
+    expect((await run('--strict')).code).toBe(0)
+    await rm(at('CLAUDE.md'))
+    expect((await run()).code).toBe(0)
+    expect((await run('--strict')).code).toBe(1)
+    await put('package.json', '{"dependencies":{"@ai-harness/cli":"latest"}}')
+    expect((await run()).code).toBe(1)
+  })
+
+  it('--json imprime só o JSON, e flag desconhecida falha', async () => {
+    const { out, calls } = await run('--json')
+    expect(calls).toBe(1)
+    expect(JSON.parse(out)).toMatchObject({ ok: true, summary: { errors: 0 } })
+    await expect(runDoctor(['--fix'])).rejects.toThrow('--fix')
+  })
+
+  it('resume listas longas', () => {
+    const paths = Array.from({ length: 12 }, (_, i) => `arquivo-${i}`)
+    const text = formatDoctorReport({
+      ok: true,
+      summary: { errors: 0, warnings: 1, infos: 0 },
+      findings: [{ id: 'x', severity: 'warning', message: 'm', fix: 'f', paths }],
+    })
+    expect(text).toContain('... e mais 4')
+    expect(text).not.toContain('arquivo-9')
+  })
+})

@@ -16,6 +16,11 @@ const LEGACY_MDC =
 
 const isLegacyMdc = (existing: string) => LEGACY_MDC.test(existing)
 
+const MDC_MARK = '<!-- gerado por harness sync; edite .harness/ -->'
+
+/** Regra .mdc gerada por qualquer versão do harness. */
+export const isGeneratedMdc = (text: string) => isLegacyMdc(text) || text.includes(MDC_MARK)
+
 function getRoot() { return process.cwd() }
 function harnessRoot() { return resolve(getRoot(), '.harness') }
 
@@ -197,7 +202,7 @@ alwaysApply: ${opts.alwaysApply}
 globs: ${globsStr}
 ---
 
-<!-- gerado por harness sync; edite .harness/ -->
+${MDC_MARK}
 
 ${opts.content.trim()}`
   }

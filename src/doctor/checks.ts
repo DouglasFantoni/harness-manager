@@ -1,0 +1,557 @@
+import { access, lstat, readdir, readFile, stat } from 'fs/promises'
+import { basename, dirname, relative, resolve } from 'path'
+import { CLAUDE_COMMANDS_DIR } from '../adapters/claude-commands.js'
+import { isGeneratedMdc } from '../adapters/cursor.js'
+import { mirrorRootProblem } from '../adapters/mirror-guard.js'
+import { DEFAULT_AGENT_SKILLS_MIRROR_ROOT, DEFAULT_COPILOT_MIRROR_ROOT } from '../config.js'
+import { knowledgeStatus } from '../content-status.js'
+import { analyzeContextBudget } from '../context-budget.js'
+import {
+  findInstalledThirdParty,
+  findThirdPartyHarnessDep,
+  hasSafeHarnessDep,
+  runsThirdPartyHarness,
+} from '../package-check.js'
+import { loadRegistry } from '../registry.js'
+import { mergeRegistryDefaults } from '../registry-remote.js'
+import { extractMeta } from '../remote-meta.js'
+import { EDITED_KEPT, isInside, NOT_OURS, resolveReal, STATE_DIR, toPosix } from '../safe-write.js'
+import { generateSkillMinFiles } from '../skill-minifier.js'
+import type { SyncReport } from '../sync.js'
+import type { HarnessConfig, ProjectDetails } from '../types.js'
+import type { Finding } from './index.js'
+
+const SKILL_FOLDERS = ['.claude/skills', '.cursor/skills', '.github/skills']
+const KNOWN_TOOLS = ['cursor', 'claude-code', 'copilot']
+
+const exists = (path: string) => access(path).then(() => true, () => false)
+const read = (path: string) => readFile(path, 'utf-8').catch(() => null)
+const list = (dir: string) => readdir(dir, { withFileTypes: true }).catch(() => [])
+
+/** Uma dependência pode ser uma URL com token: nunca imprimir a credencial. */
+const redact = (text: string) => text.replace(/\/\/[^@/\s]+@/g, '//***@')
+
+/** Um achado se houver caminhos; nada se a lista estiver vazia. */
+function whenAny(paths: string[], finding: Omit<Finding, 'paths'>): Finding[] {
+  return paths.length ? [{ ...finding, paths: [...new Set(paths)].sort() }] : []
+}
+
+// ─── Pacote de terceiro ──────────────────────────────────────────────────────
+
+export async function checkDependencies(root: string, workspaces: string[] = []): Promise<Finding[]> {
+  const declared: string[] = []
+  const installed: string[] = []
+  const commands: string[] = []
+
+  for (const dir of new Set(['.', ...workspaces].map(d => relative(root, resolve(root, d))))) {
+    const abs = resolve(root, dir)
+    const at = (file: string) => toPosix(relative(root, resolve(abs, file)))
+    const local = (await hasSafeHarnessDep(abs)) || (await hasSafeHarnessDep(root))
+
+    declared.push(...(await findThirdPartyHarnessDep(abs)).map(d => `${at('package.json')}: ${redact(d)}`))
+    if (!local) installed.push(...(await findInstalledThirdParty(abs)).map(at))
+
+    const pkg = await readFile(resolve(abs, 'package.json'), 'utf-8').then(JSON.parse).catch(() => null)
+    for (const [name, command] of Object.entries(pkg?.scripts ?? {})) {
+      if (typeof command === 'string' && runsThirdPartyHarness(command, local)) {
+        commands.push(`${at('package.json')}: script "${name}"`)
+      }
+    }
+  }
+
+  const local = await hasSafeHarnessDep(root)
+  for (const e of await list(resolve(root, '.github/workflows'))) {
+    if (!/\.ya?ml$/.test(e.name)) continue
+    const text = (await read(resolve(root, '.github/workflows', e.name))) ?? ''
+    text.split('\n').forEach((line, i) => {
+      if (!line.trim().startsWith('#') && runsThirdPartyHarness(line, local)) {
+        commands.push(`.github/workflows/${e.name}:${i + 1}`)
+      }
+    })
+  }
+
+  return [
+    ...whenAny(declared, {
+      id: 'third-party-package',
+      severity: 'error',
+      message: 'Dependência do npm com o nome do harness: é um pacote de TERCEIRO, não este projeto',
+      fix: 'Remova a linha antes do próximo install e instale o harness a partir do código (README, seção Instalação)',
+    }),
+    ...whenAny(installed, {
+      id: 'third-party-installed',
+      severity: 'error',
+      message: 'O pacote de terceiro está instalado em node_modules',
+      fix: 'Remova a dependência do package.json e reinstale; confira o que ele pode ter executado na instalação',
+    }),
+    ...whenAny(commands, {
+      id: 'third-party-npx',
+      severity: 'error',
+      message: 'Comando que baixa do npm um pacote de terceiro quando o harness não está instalado',
+      fix: 'Troque por `harness <comando>`, com o harness instalado a partir do código',
+    }),
+  ]
+}
+
+// ─── Arquivos de configuração ────────────────────────────────────────────────
+
+export async function checkJsonFiles(root: string): Promise<Finding[]> {
+  const isObject = (v: unknown) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
+  const hasList = (key: string) => (v: any) => isObject(v) && Array.isArray(v[key])
+  const files = [
+    { path: '.harness/harness.config.json', required: true, valid: isObject },
+    { path: '.harness/project-details.json', required: true, valid: isObject },
+    { path: '.harness/commands/index.json', required: false, valid: hasList('commands') },
+    { path: '.harness/skills/index.json', required: false, valid: hasList('skills') },
+    { path: '.harness/hooks/index.json', required: false, valid: hasList('hooks') },
+  ]
+
+  const problem = async (path: string, required: boolean, valid: (v: unknown) => boolean) => {
+    let raw: string
+    try {
+      raw = await readFile(resolve(root, path), 'utf-8')
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return 'não pôde ser lido'
+      return required ? 'não existe' : null
+    }
+    try {
+      return valid(JSON.parse(raw)) ? null : 'formato inesperado'
+    } catch {
+      return 'JSON inválido'
+    }
+  }
+
+  const broken: string[] = []
+  for (const f of files) {
+    const reason = await problem(f.path, f.required, f.valid)
+    if (reason) broken.push(`${f.path}: ${reason}`)
+  }
+  const manifest = `${STATE_DIR}/generated.json`
+  const badManifest = await problem(manifest, false, (v: any) => isObject(v) && isObject(v.files))
+
+  return [
+    ...whenAny(broken, {
+      id: 'invalid-json',
+      severity: 'error',
+      message: 'Arquivos de configuração que o harness não consegue usar',
+      fix: 'Corrija o arquivo ou recupere-o do git; se não existe, harness init --force recria o que falta (com backup)',
+    }),
+    ...whenAny(badManifest ? [`${manifest}: ${badManifest}`] : [], {
+      id: 'invalid-manifest',
+      severity: 'warning',
+      message: 'O registro do que o harness gerou está ilegível e é tratado como vazio',
+      fix: 'Apague o arquivo e rode: harness sync',
+    }),
+  ]
+}
+
+export function checkTools(config: HarnessConfig): Finding[] {
+  const enabled = Object.entries(config.tools).filter(([, t]) => t?.enabled).map(([name]) => name)
+  const unknown = enabled.filter(name => !KNOWN_TOOLS.includes(name))
+  const findings: Finding[] = []
+  if (!enabled.length) {
+    findings.push({
+      id: 'no-tools',
+      severity: 'warning',
+      message: 'Nenhuma ferramenta está ativa: o sync não gera contexto',
+      fix: 'Em .harness/harness.config.json, ponha "enabled": true em pelo menos uma de tools',
+    })
+  }
+  if (unknown.length) {
+    findings.push({
+      id: 'unknown-tool',
+      severity: 'warning',
+      message: `Ferramentas ativas sem adapter: ${unknown.join(', ')}`,
+      fix: `Use um destes nomes em tools: ${KNOWN_TOOLS.join(', ')}`,
+    })
+  }
+  return findings
+}
+
+export async function checkRegistryUrls(root: string, config: HarnessConfig): Promise<Finding[]> {
+  const registry = mergeRegistryDefaults(config.registry)
+  const urls: Array<[string, string | undefined]> = [
+    ['registry.skills_base_url', registry.skills_base_url],
+    ['registry.rules_base_url', registry.rules_base_url],
+    ['registry.manifest_url', registry.manifest_url],
+  ]
+  const withoutToken: string[] = []
+  for (const [scope, cfg] of Object.entries(registry.scopes ?? {})) {
+    urls.push([`registry.scopes.${scope}.skills_base_url`, cfg.skills_base_url])
+    urls.push([`registry.scopes.${scope}.rules_base_url`, cfg.rules_base_url])
+    if (cfg.token_env && !process.env[cfg.token_env]) withoutToken.push(`@${scope}: ${cfg.token_env}`)
+  }
+
+  // origem gravada no Meta de cada skill e rule pack instalado
+  const installed = [
+    ...(await list(resolve(root, '.harness/skills')))
+      .filter(e => e.isDirectory() && !e.name.startsWith('_'))
+      .map(e => `.harness/skills/${e.name}/SKILL.md`),
+    ...(await list(resolve(root, '.harness/core/rules')))
+      .filter(e => e.isFile() && e.name.endsWith('.md'))
+      .map(e => `.harness/core/rules/${e.name}`),
+  ]
+  for (const path of installed) {
+    const text = await read(resolve(root, path))
+    if (text) urls.push([path, extractMeta(text).source])
+  }
+
+  const insecure: string[] = []
+  const secrets: string[] = []
+  for (const [where, raw] of urls) {
+    let url: URL
+    try {
+      url = new URL(raw ?? '')
+    } catch {
+      continue
+    }
+    if (url.protocol === 'http:') insecure.push(where)
+    if (url.username || url.password) secrets.push(where)
+  }
+
+  return [
+    ...whenAny(secrets, {
+      id: 'registry-credentials',
+      severity: 'error',
+      message: 'Credencial dentro de URL de registry: vai para o git e não é usada como token',
+      fix: 'Tire da URL, use token_env e troque a credencial se ela já foi commitada',
+    }),
+    ...whenAny(insecure, {
+      id: 'registry-http',
+      severity: 'warning',
+      message: 'Registry sem HTTPS: o conteúdo vira instrução para a IA e pode ser alterado no caminho',
+      fix: 'Use https://; por HTTP nenhum token é enviado',
+    }),
+    ...whenAny(withoutToken, {
+      id: 'registry-token',
+      severity: 'info',
+      message: 'Variável de token configurada, mas não definida neste ambiente',
+      fix: 'Defina a variável antes de usar skill-add ou skill-sync com este escopo',
+    }),
+  ]
+}
+
+// ─── Referências ─────────────────────────────────────────────────────────────
+
+export async function checkMissingFiles(root: string, config: HarnessConfig): Promise<Finding[]> {
+  const registry = await loadRegistry()
+  const refs = [
+    ...registry.commands.map(c => `.harness/commands/${c.file}`),
+    ...registry.hooks.map(h => `.harness/hooks/${h.file}`),
+    ...registry.skills.map(s => `.harness/skills/${s.name}/SKILL.md`),
+    ...(config.context_strategy?.always_load ?? []).map(p => `.harness/${p}`),
+  ]
+  const missing: string[] = []
+  for (const ref of refs) if (!(await exists(resolve(root, ref)))) missing.push(ref)
+  return whenAny(missing, {
+    id: 'missing-file',
+    severity: 'warning',
+    message: 'Registrados no index.json ou em always_load, mas não existem (o sync os ignora)',
+    fix: 'Recrie o arquivo ou tire a entrada',
+  })
+}
+
+export async function checkProjectPaths(root: string, project: ProjectDetails): Promise<Finding[]> {
+  const refs = [
+    ...(project.structure?.apps ?? []),
+    ...(project.structure?.packages ?? []),
+    ...(project.context_hints?.entry_points ?? []),
+    ...(project.context_hints?.critical_files ?? []),
+  ]
+  const missing: string[] = []
+  for (const ref of refs) {
+    if (typeof ref !== 'string' || !ref || /[*{]/.test(ref)) continue
+    if (!(await exists(resolve(root, ref)))) missing.push(ref)
+  }
+  return whenAny(missing, {
+    id: 'project-paths',
+    severity: 'warning',
+    message: 'project-details.json cita caminhos que não existem, e eles vão para o contexto da IA',
+    fix: 'Corrija .harness/project-details.json e rode: harness sync',
+  })
+}
+
+/** O Claude Code só lê sozinho os CLAUDE.md e .claude/rules/; o resto precisa de `@import`. */
+export async function checkContextImport(root: string, config: HarnessConfig): Promise<Finding[]> {
+  const tool = config.tools['claude-code']
+  if (!tool?.enabled || !tool.context_file) return []
+  const file = resolve(root, tool.context_file)
+  if (['CLAUDE.md', 'CLAUDE.local.md'].includes(basename(file))) return []
+  if (isInside(resolve(root, '.claude/rules'), file)) return []
+
+  for (const candidate of ['CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md']) {
+    const path = resolve(root, candidate)
+    const text = await read(path)
+    // o import é relativo ao arquivo que o contém
+    const imports = (text ?? '').matchAll(/(?:^|\s)@([^\s`]+)/g)
+    for (const [, target] of imports) if (resolve(dirname(path), target) === file) return []
+  }
+  return [{
+    id: 'context-not-imported',
+    severity: 'warning',
+    message: `O Claude Code não lê ${tool.context_file}: nenhum CLAUDE.md o importa`,
+    fix: `Acrescente ao CLAUDE.md da raiz a linha: @${toPosix(relative(root, file))}`,
+  }]
+}
+
+// ─── Links de skills ─────────────────────────────────────────────────────────
+
+export async function checkLinks(
+  root: string,
+  config: HarnessConfig,
+  plan: SyncReport | null,
+): Promise<Finding[]> {
+  const rel = (p: string) => toPosix(relative(root, p))
+  const targets = [...new Set([...SKILL_FOLDERS, ...(config.skills?.targets ?? [])])].map(t => resolve(root, t))
+  const broken: string[] = []
+  const isBroken = async (path: string) =>
+    (await lstat(path).catch(() => null))?.isSymbolicLink() && !(await stat(path).catch(() => null))
+
+  for (const target of targets) {
+    if (await isBroken(target)) broken.push(rel(target))
+    for (const e of await list(target)) {
+      if (e.isSymbolicLink() && await isBroken(resolve(target, e.name))) broken.push(rel(resolve(target, e.name)))
+    }
+  }
+
+  const links = plan?.links ?? []
+  const wholeFolder = links.filter(l => l.action === 'unchanged' && targets.includes(l.target))
+  const conflicts = links.filter(l => l.action === 'conflict' && !broken.includes(rel(l.target)))
+
+  return [
+    ...whenAny(broken, {
+      id: 'broken-link',
+      severity: 'warning',
+      message: 'Links quebrados nas pastas de skills',
+      fix: 'harness sync remove os que apontam para .harness/; os demais, apague ou refaça à mão',
+    }),
+    ...whenAny(conflicts.map(l => `${rel(l.target)}: ${l.reason}`), {
+      id: 'skill-conflict',
+      severity: 'warning',
+      message: 'Skills do harness que não chegam à ferramenta porque já há algo seu no lugar',
+      fix: 'Renomeie uma das duas (a do harness fica em .harness/skills/) e rode: harness sync',
+    }),
+    ...whenAny(wholeFolder.map(l => rel(l.target)), {
+      id: 'legacy-folder-link',
+      severity: 'info',
+      message: 'Link antigo da pasta inteira de skills: continua valendo, mas não convive com skills só desta ferramenta',
+      fix: 'Opcional: apague o link (não a pasta .harness/skills) e rode harness sync para ter um link por skill',
+    }),
+  ]
+}
+
+// ─── Plano do sync ───────────────────────────────────────────────────────────
+
+export async function checkSyncPlan(
+  root: string,
+  plan: SyncReport,
+  owned: Set<string>,
+): Promise<Finding[]> {
+  const rel = (p: string) => toPosix(relative(root, p))
+  const linkConflicts = plan.links.filter(l => l.action === 'conflict').map(l => l.target)
+  const conflicts = plan.results.filter(r =>
+    r.status === 'conflict' && !linkConflicts.some(dir => isInside(dir, r.path)))
+  const soft = (reason?: string) => reason === NOT_OURS || reason === EDITED_KEPT
+
+  // o manifesto não vai para o git: num clone, um gerado antigo parece arquivo da pessoa
+  const unrecorded = new Set<string>()
+  for (const { path } of conflicts.filter(r => r.reason === NOT_OURS)) {
+    const text = (await read(path)) ?? ''
+    const isCommand = isInside(resolve(root, CLAUDE_COMMANDS_DIR), path) &&
+      text.trimEnd().endsWith('Argumentos recebidos: $ARGUMENTS')
+    if (isCommand || isGeneratedMdc(text)) unrecorded.add(path)
+  }
+
+  const pending = plan.results.filter(r => r.status !== 'conflict' && r.status !== 'unchanged')
+  const edited = pending.filter(r => r.backup && owned.has(r.path))
+  const legacy = pending.filter(r => r.backup && !owned.has(r.path))
+  const staleMin = (await generateSkillMinFiles(true)).filter(r => r.changed).map(r => r.path)
+  const outdated = [
+    ...pending.filter(r => !r.backup).map(r => r.path),
+    ...plan.links.filter(l => ['created', 'updated', 'removed'].includes(l.action)).map(l => l.target),
+    ...staleMin,
+  ]
+
+  return [
+    ...whenAny(conflicts.filter(r => !soft(r.reason)).map(r => `${rel(r.path)}: ${r.reason}`), {
+      id: 'sync-blocked',
+      severity: 'error',
+      message: 'O sync não consegue atualizar estes arquivos',
+      fix: 'Resolva o motivo ao lado de cada um (marcadores, JSON ou link) e rode: harness sync',
+    }),
+    ...whenAny([...unrecorded].map(rel), {
+      id: 'unrecorded-generated',
+      severity: 'warning',
+      message: 'Parecem gerados pelo harness, mas sem registro nesta máquina (comum em clone novo): o sync não os atualiza',
+      fix: 'Se não há edição sua neles, apague-os e rode: harness sync',
+    }),
+    ...whenAny(conflicts.filter(r => soft(r.reason) && !unrecorded.has(r.path)).map(r => `${rel(r.path)}: ${r.reason}`), {
+      id: 'file-conflict',
+      severity: 'warning',
+      message: 'Há arquivos seus no lugar de arquivos gerados; o harness não os toca',
+      fix: 'Renomeie ou apague o seu arquivo, se quiser a versão do harness, e rode: harness sync',
+    }),
+    ...whenAny(edited.map(r => rel(r.path)), {
+      id: 'edited-generated',
+      severity: 'warning',
+      message: 'Gerados pelo harness e editados à mão: o próximo sync regrava (com cópia em .harness/.state/backups/)',
+      fix: 'Leve a mudança para a fonte em .harness/ e rode: harness sync',
+    }),
+    ...whenAny(legacy.map(r => rel(r.path)), {
+      id: 'legacy-format',
+      severity: 'warning',
+      message: 'Gerados por uma versão antiga, sem registro do que era seu',
+      fix: 'Rode harness sync: atualiza e guarda cópia em .harness/.state/backups/',
+    }),
+    ...whenAny(outdated.map(rel), {
+      id: 'outdated',
+      severity: 'warning',
+      message: 'Arquivos gerados ausentes ou diferentes da fonte',
+      fix: 'Rode: harness sync',
+    }),
+    ...whenAny(plan.registered, {
+      id: 'unregistered',
+      severity: 'warning',
+      message: 'Skills ou hooks locais ainda fora do index.json',
+      fix: 'Rode: harness sync',
+    }),
+    ...whenAny(plan.hiddenByGitignore, {
+      id: 'legacy-gitignore',
+      severity: 'warning',
+      message: 'O .gitignore antigo esconde do git conteúdo seu',
+      fix: 'Remova estas linhas do .gitignore e versione o conteúdo',
+    }),
+    ...whenAny(plan.missingPlaceholders, {
+      id: 'placeholders',
+      severity: 'warning',
+      message: 'Valores usados nos textos e vazios: a IA lê "(não configurado)"',
+      fix: 'Preencha em .harness/project-details.json e rode: harness sync',
+    }),
+  ]
+}
+
+// ─── Sobras ──────────────────────────────────────────────────────────────────
+
+export async function checkLeftovers(
+  root: string,
+  config: HarnessConfig,
+  plan: SyncReport,
+  owned: Set<string>,
+): Promise<Finding[]> {
+  const rel = (p: string) => toPosix(relative(root, p))
+  const active = new Set(plan.results.map(r => r.path))
+  const linked = plan.links.map(l => l.target)
+  const orphans: string[] = []
+  for (const path of owned) {
+    // dentro de .harness/ o init também registra índices do scaffold, que são fonte
+    if (isInside(resolve(root, '.harness'), path)) continue
+    if (active.has(path) || linked.some(dir => isInside(dir, path))) continue
+    if (await exists(path)) orphans.push(rel(path))
+  }
+
+  const leftovers: string[] = []
+  const blocked: string[] = []
+
+  // regras geradas para commands ou skills que não existem mais
+  const rulesDir = resolve(root, config.tools.cursor?.rules_folder ?? '.cursor/rules')
+  for (const e of await list(rulesDir)) {
+    const path = resolve(rulesDir, e.name)
+    if (!e.isFile() || !e.name.endsWith('.mdc') || active.has(path) || owned.has(path)) continue
+    if (isGeneratedMdc((await read(path)) ?? '')) leftovers.push(rel(path))
+  }
+
+  const { cursor, copilot } = config.tools
+  const mirrors = [
+    {
+      path: resolve(root, cursor?.agent_skills_mirror_root?.trim() || DEFAULT_AGENT_SKILLS_MIRROR_ROOT),
+      default: DEFAULT_AGENT_SKILLS_MIRROR_ROOT,
+      active: Boolean(cursor?.enabled && !config.skills),
+    },
+    {
+      path: resolve(root, copilot?.copilot_mirror_root?.trim() || DEFAULT_COPILOT_MIRROR_ROOT),
+      default: DEFAULT_COPILOT_MIRROR_ROOT,
+      active: Boolean(copilot?.enabled),
+    },
+  ]
+  const source = resolve(await resolveReal(root), '.harness')
+  for (const mirror of mirrors) {
+    if (mirror.active) {
+      const problem = await mirrorRootProblem(root, mirror.path, { quiet: true })
+      if (problem) blocked.push(problem)
+      continue
+    }
+    // só a pasta padrão é com certeza do harness; a registrada já saiu em orphan-generated
+    const path = resolve(root, mirror.default)
+    if (!(await exists(path)) || isInside(source, await resolveReal(path))) continue
+    if (![...owned].some(o => isInside(path, o))) leftovers.push(rel(path))
+  }
+
+  if (await exists(resolve(root, '.harness/skills/_harness'))) leftovers.push('.harness/skills/_harness')
+
+  return [
+    ...whenAny(blocked, {
+      id: 'sync-blocked',
+      severity: 'error',
+      message: 'O espelho de skills não é gerado',
+      fix: 'Remova o link indicado (só o link, não o conteúdo) e rode: harness sync',
+    }),
+    ...whenAny(orphans, {
+      id: 'orphan-generated',
+      severity: 'warning',
+      message: 'Gerados pelo harness, mas nenhuma ferramenta ativa os atualiza mais',
+      fix: 'Apague-os se não usa; em arquivo compartilhado (como CLAUDE.md), só o bloco HARNESS:GENERATED',
+    }),
+    ...whenAny(leftovers, {
+      id: 'legacy-leftover',
+      severity: 'warning',
+      message: 'Sobras de versões antigas que o sync não atualiza nem remove',
+      fix: 'Confira se não há nada seu e apague',
+    }),
+  ]
+}
+
+// ─── Contexto ────────────────────────────────────────────────────────────────
+
+export async function checkBudget(config: HarnessConfig, plan: SyncReport): Promise<Finding[]> {
+  const report = await analyzeContextBudget({
+    ...config,
+    context_strategy: { ...config.context_strategy, always_load: config.context_strategy?.always_load ?? [] },
+  }, plan.alwaysOn)
+  return [
+    ...whenAny(
+      (report.context ?? []).filter(c => c.overBudget)
+        .map(c => `${c.files.map(f => toPosix(f.path)).join(', ')}: ${c.tokens} tokens, limite ${c.limit} (${c.name})`),
+      {
+        id: 'context-budget',
+        severity: 'warning',
+        message: 'O contexto lido em toda sessão passa de 50% do context_tokens_est',
+        fix: 'Enxugue .harness/core/rules.md, rule packs e hooks, ou ajuste context_tokens_est',
+      },
+    ),
+    ...whenAny(
+      report.tools.filter(t => t.overBudget)
+        .map(t => `${t.name}: ${t.hooksTokens} tokens, limite ${t.hookBudgetLimit}`),
+      {
+        id: 'hooks-budget',
+        severity: 'warning',
+        message: 'Os hooks passam de 20% do context_tokens_est',
+        fix: 'Enxugue .harness/hooks/; harness init --force traz os hooks novos, menores (com backup)',
+      },
+    ),
+  ]
+}
+
+export async function checkKnowledge(root: string): Promise<Finding[]> {
+  const status = await knowledgeStatus(root)
+  return whenAny(
+    [
+      ...(status.glossary ? [] : ['.harness/core/glossary.md']),
+      ...(status.mistakes ? [] : ['.harness/memory/mistakes.md']),
+    ],
+    {
+      id: 'empty-knowledge',
+      severity: 'info',
+      message: 'Conhecimento do projeto ainda vazio',
+      fix: 'Para preencher com a IA: /harness:setup no Claude Code',
+    },
+  )
+}

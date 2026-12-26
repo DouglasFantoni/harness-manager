@@ -15,7 +15,7 @@ import { warnThirdPartyHarnessDep } from './package-check.js'
 import { missingPlaceholders, resetWarnings } from './resolver.js'
 import { OutputWriter, WriteResult, WriteStatus } from './safe-write.js'
 import { countTokens, generateSkillMinFiles } from './skill-minifier.js'
-import { linkIgnoreEntries, linkSkills, printLinkResults } from './skills-link.js'
+import { linkIgnoreEntries, linkSkills, printLinkResults, type SkillsLinkResult } from './skills-link.js'
 import type { HarnessConfig, SyncFlags } from './types.js'
 
 const ADAPTERS = {
@@ -62,7 +62,24 @@ function assertValidOnly(only: string, config: HarnessConfig): void {
   }
 }
 
+/** O que o sync fez (ou faria, em dry-run). Usado pelo `harness doctor`. */
+export interface SyncReport {
+  results: WriteResult[]
+  links: SkillsLinkResult[]
+  /** Skills e hooks locais que ainda não estavam no index.json. */
+  registered: string[]
+  /** Arquivos gerados que cada ferramenta lê em toda sessão. */
+  alwaysOn: Record<string, string[]>
+  missingPlaceholders: string[]
+  /** Linhas do .gitignore antigo que escondem conteúdo da pessoa. */
+  hiddenByGitignore: string[]
+}
+
 export async function runSync(flags: SyncFlags): Promise<void> {
+  await syncWithReport(flags)
+}
+
+export async function syncWithReport(flags: SyncFlags): Promise<SyncReport> {
   console.log('🔄 harness sync\n')
   resetWarnings()
 
@@ -76,6 +93,7 @@ export async function runSync(flags: SyncFlags): Promise<void> {
   await warnThirdPartyHarnessDep(process.cwd())
 
   const writer = await OutputWriter.open(process.cwd(), { dryRun: flags.dryRun })
+  let report: SyncReport
   try {
 
   const contextUpdated = await generateContext(project, flags.forceContext, writer)
@@ -97,8 +115,9 @@ export async function runSync(flags: SyncFlags): Promise<void> {
 
   // Skills: link por skill (Linux/Mac/WSL) ou cópia (Windows nativo)
   let ignoreEntries: string[] = []
+  let linkResults: SkillsLinkResult[] = []
   if (config.skills) {
-    const linkResults = await linkSkills({
+    linkResults = await linkSkills({
       projectRoot: process.cwd(),
       source: config.skills.source,
       targets: config.skills.targets,
@@ -231,9 +250,22 @@ export async function runSync(flags: SyncFlags): Promise<void> {
     await printContextBudgetWarnings(config, alwaysOn)
   }
 
+  report = {
+    results: writer.results,
+    links: linkResults,
+    registered: [
+      ...registered.skills.map(s => `.harness/skills/${s.name}`),
+      ...registered.hooks.map(h => `.harness/hooks/${h.file}`),
+    ],
+    alwaysOn,
+    missingPlaceholders: missing,
+    hiddenByGitignore: hidden,
+  }
+
   } finally {
     await writer.save()
   }
 
   console.log('\n✨ harness sync concluído')
+  return report
 }
