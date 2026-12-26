@@ -33,7 +33,7 @@ const ARGUMENTS_LINE = 'Argumentos recebidos: $ARGUMENTS'
  * reconhecê-los sem o manifesto, que fica fora do git: num clone novo um comando
  * versionado precisa continuar sendo atualizado. A regravação faz backup.
  */
-function isGeneratedCommand(existing: string): boolean {
+export function isGeneratedCommand(existing: string): boolean {
   return /^---\r?\ndescription: /.test(existing) && existing.trimEnd().endsWith(ARGUMENTS_LINE)
 }
 
@@ -122,7 +122,7 @@ export async function generateClaudeCommands(opts: {
     const runsChecks = VERIFY_COMMANDS.some(k => content.includes(`{{commands.${k}}}`))
 
     let body = resolvePlaceholders(content.trim(), opts.project, { missing: 'label' })
-    body = await qualifyHarnessPaths(body, opts.projectRoot)
+    body = await qualifyHarnessPaths(body, opts.projectRoot, path => opts.writer.has(path))
     body = qualifyCommandNames(body, slashByName)
     if (runsChecks) body += `\n\n${NOT_RUN_NOTE}`
 

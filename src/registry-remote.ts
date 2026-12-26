@@ -209,9 +209,13 @@ const MAX_BYTES = 1_000_000
  * `token_env` vem do config do projeto, que pode ser de outra pessoa: sem este
  * filtro ele mandaria qualquer segredo do ambiente para o host que escolher.
  */
-function allowedTokenEnv(name: string): boolean {
+export function isAllowedTokenEnv(name: string): boolean {
   const allowed = (process.env.HARNESS_ALLOWED_TOKEN_ENVS ?? '').split(',').map(s => s.trim())
-  if (name.startsWith('HARNESS_') || allowed.includes(name)) return true
+  return name.startsWith('HARNESS_') || allowed.includes(name)
+}
+
+function allowedTokenEnv(name: string): boolean {
+  if (isAllowedTokenEnv(name)) return true
   console.warn(
     `⚠️  token_env "${name}" ignorado: use um nome começado por HARNESS_ ou declare-o em HARNESS_ALLOWED_TOKEN_ENVS`,
   )

@@ -4,7 +4,7 @@ import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runInit } from '../../src/commands/init.js'
-import { findThirdPartyHarnessDep, PACKAGE_NAME } from '../../src/package-check.js'
+import { findThirdPartyHarnessDep, hasLocalHarness, PACKAGE_NAME, runsThirdPartyHarness } from '../../src/package-check.js'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..')
 let root: string
@@ -31,6 +31,21 @@ describe('pacote de terceiro', () => {
     }
   })
 
+  it('reconhece comandos que baixam o pacote do npm', () => {
+    const run = (runner: string, rest: string) => runsThirdPartyHarness(`${runner} ${rest}`)
+    for (const rest of ['harness sync', '-y harness', '@ai-harness/cli@latest init', 'harness-manager']) {
+      expect(run('npx', rest), rest).toBe(true)
+    }
+    expect(run('pnpm dlx', 'harness')).toBe(true)
+    for (const rest of ['kit-harness sync', '-y kit-harness@1', 'harness-outro', '--no-install harness', 'eslint harness', '-p ./x.tgz harness']) {
+      expect(run('npx', rest), rest).toBe(false)
+    }
+    expect(runsThirdPartyHarness('pnpm exec harness sync')).toBe(false)
+    // instalado localmente: só o dlx ignora a cópia local
+    expect(runsThirdPartyHarness(['npx', 'harness'].join(' '), true)).toBe(false)
+    expect(runsThirdPartyHarness('pnpm dlx harness', true)).toBe(true)
+  })
+
   it('o nome deste pacote não é tratado como terceiro; os antigos continuam sendo', async () => {
     await writeFile(join(root, 'package.json'), JSON.stringify({
       devDependencies: { 'kit-harness': '^1.0.0' },
@@ -49,6 +64,17 @@ describe('pacote de terceiro', () => {
     expect(pkg.bin).toEqual({ harness: './dist/cli.js', 'kit-harness': './dist/cli.js' })
     // ainda não publicado: `private` impede um `npm publish` por engano
     expect(pkg.private).toBe(true)
+  })
+
+  it('reconhece a instalação local pelo nome atual ou pelo antigo a partir do código', async () => {
+    const withDeps = async (deps: object) => {
+      await writeFile(join(root, 'package.json'), JSON.stringify({ devDependencies: deps }))
+      return hasLocalHarness(root)
+    }
+    expect(await withDeps({ 'kit-harness': 'file:../kit-harness-1.0.0.tgz' })).toBe(true)
+    expect(await withDeps({ '@ai-harness/cli': 'file:../x.tgz' })).toBe(true)
+    expect(await withDeps({ '@ai-harness/cli': 'latest' })).toBe(false)
+    expect(await withDeps({})).toBe(false)
   })
 
   it('init não altera o package.json', async () => {

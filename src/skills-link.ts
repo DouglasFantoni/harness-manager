@@ -12,6 +12,10 @@ import { escapesProject } from './safe-write.js'
 
 export type LinkStrategy = 'symlink' | 'copy'
 
+/** Motivos em que a pasta de destino inteira é recusada. */
+export const LEADS_INTO_SOURCE = 'o caminho leva para dentro da fonte das skills'
+export const LEADS_OUTSIDE = 'o caminho leva para fora do projeto'
+
 export interface SkillsLinkResult {
   /** Caminho absoluto da entrada `<destino>/<skill>` (ou da pasta, se for sobre ela). */
   target: string
@@ -152,12 +156,12 @@ export async function linkSkills(opts: {
     }
     const realTarget = await resolveReal(targetAbs)
     if (isInside(realSource, realTarget)) {
-      add(targetAbs, 'conflict', { reason: 'o caminho leva para dentro da fonte das skills' })
+      add(targetAbs, 'conflict', { reason: LEADS_INTO_SOURCE })
       return
     }
     // ex.: `.cursor` é um link para fora — os links por skill seriam criados lá
     if (!isInside(realRoot, realTarget)) {
-      add(targetAbs, 'conflict', { reason: 'o caminho leva para fora do projeto' })
+      add(targetAbs, 'conflict', { reason: LEADS_OUTSIDE })
       return
     }
     if (!st && !dryRun) await mkdir(targetAbs, { recursive: true })

@@ -34,6 +34,55 @@ export async function findThirdPartyHarnessDep(root: string): Promise<string[]> 
   return found
 }
 
+const REMOTE_RUN =
+  /\b(npx|bunx|pnpx|npm exec|npm x|bun x|(?:pnpm|yarn) dlx)\s+((?:-\S+\s+)*)["']?(?:@ai-harness\/(?:cli|sync)|harness|harness-manager)(?=$|[\s@;&|"'])/g
+
+/**
+ * O comando baixa um pacote de terceiro? Com `localInstall` (o projeto
+ * declara o harness), só os que ignoram a instalação local (`dlx`) contam.
+ */
+export function runsThirdPartyHarness(command: string, localInstall = false): boolean {
+  // citar o comando num `echo` não o executa
+  const executed = command.split(/&&|\|\||[;|]/)
+    .filter(part => !/^\s*(?:-\s+)?(?:run:\s*|RUN\s+)?(?:echo|printf)\b/.test(part))
+    .join('\n')
+  return [...executed.matchAll(REMOTE_RUN)].some(([, runner, flags]) => {
+    if (/(^|\s)--(no|no-install|offline)\s/.test(flags)) return false
+    return !localInstall || runner.endsWith('dlx') || runner === 'pnpx'
+  })
+}
+
+async function declaredNames(root: string): Promise<string[]> {
+  const pkg = await readFile(resolve(root, 'package.json'), 'utf-8').then(JSON.parse).catch(() => null)
+  return FIELDS.flatMap(field => Object.keys(pkg?.[field] ?? {}))
+}
+
+/** Os nomes antigos estão declarados a partir do código (file:, workspace:...). */
+async function hasOldNameFromSource(root: string): Promise<boolean> {
+  const declared = await declaredNames(root)
+  return THIRD_PARTY_NAMES.some(n => declared.includes(n)) &&
+    (await findThirdPartyHarnessDep(root)).length === 0
+}
+
+/** O projeto declara este pacote: o comando `harness` local é o nosso. */
+export async function hasLocalHarness(root: string): Promise<boolean> {
+  return (await declaredNames(root)).includes(PACKAGE_NAME) || hasOldNameFromSource(root)
+}
+
+/** Pacotes de terceiro já presentes em node_modules. */
+export async function findInstalledThirdParty(root: string): Promise<string[]> {
+  if (await hasOldNameFromSource(root)) return []
+  const found: string[] = []
+  for (const name of THIRD_PARTY_NAMES) {
+    const path = `node_modules/${name}`
+    const pkg = await readFile(resolve(root, path, 'package.json'), 'utf-8')
+      .then(JSON.parse).catch(() => null)
+    // `private: true` não vem do registry: é uma instalação a partir do código
+    if (pkg && pkg.private !== true) found.push(path)
+  }
+  return found
+}
+
 export async function warnThirdPartyHarnessDep(root: string): Promise<void> {
   const found = await findThirdPartyHarnessDep(root)
   if (!found.length) return

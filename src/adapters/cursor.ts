@@ -15,6 +15,9 @@ import { generateMcpRecommended } from './mcp-recommended.js'
 const LEGACY_MDC =
   /^---\r?\ndescription: .*\r?\nalwaysApply: (true|false)\r?\nglobs: .*\r?\n---\r?\n\r?\n# (Command: \/|Skill auto-carregada: |Harness — )/
 
+/** .mdc de versões que ainda não punham a linha de identificação. */
+export const isOldMdc = (existing: string) => LEGACY_MDC.test(existing)
+
 /** Linha que os .mdc gerados levam logo após o frontmatter. */
 const GENERATED_MDC = /^---\r?\n[\s\S]*?\r?\n---\r?\n\r?\n<!-- gerado por harness sync; edite \.harness\/ -->\r?\n/
 
@@ -23,7 +26,7 @@ const GENERATED_MDC = /^---\r?\n[\s\S]*?\r?\n---\r?\n\r?\n<!-- gerado por harnes
  * num clone novo os .mdc versionados precisam continuar sendo atualizados.
  * Sem manifesto não dá para saber se houve edição, então a regravação faz backup.
  */
-const isLegacyMdc = (existing: string) => LEGACY_MDC.test(existing) || GENERATED_MDC.test(existing)
+export const isGeneratedMdc = (existing: string) => isOldMdc(existing) || GENERATED_MDC.test(existing)
 
 function getRoot() { return process.cwd() }
 function harnessRoot() { return resolve(getRoot(), '.harness') }
@@ -86,7 +89,7 @@ export class CursorAdapter {
     const mainContent = await this.buildMainRule()
     const mainPath = resolve(rulesDir, 'harness-main.mdc')
     const resolvedMain = resolvePlaceholders(mainContent, this.project, { missing: 'label' })
-    await out.writeFile(mainPath, resolvedMain, { isLegacy: isLegacyMdc })
+    await out.writeFile(mainPath, resolvedMain, { isLegacy: isGeneratedMdc })
     files.push(mainPath)
 
     // 2. Uma .mdc por command suportado
@@ -115,7 +118,7 @@ export class CursorAdapter {
 
       const cmdSlug = cmd.name.replace('/', '')
       const cmdPath = resolve(rulesDir, `cmd-${cmdSlug}.mdc`)
-      await out.writeFile(cmdPath, mdc, { isLegacy: isLegacyMdc })
+      await out.writeFile(cmdPath, mdc, { isLegacy: isGeneratedMdc })
       files.push(cmdPath)
     }
 
@@ -152,7 +155,7 @@ export class CursorAdapter {
       const globSlug = mapping.glob
         .replace(/\*\*/g, '').replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '')
       const skillPath2 = resolve(rulesDir, `skill-${skillSlug}-${globSlug}.mdc`)
-      await out.writeFile(skillPath2, mdc, { isLegacy: isLegacyMdc })
+      await out.writeFile(skillPath2, mdc, { isLegacy: isGeneratedMdc })
       files.push(skillPath2)
     }
 

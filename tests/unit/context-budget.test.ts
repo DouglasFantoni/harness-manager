@@ -41,9 +41,10 @@ beforeEach(async () => {
   await mkdir(resolve(harness, 'skills'), { recursive: true })
   await writeFile(resolve(harness, 'core/rules.md'), 'x'.repeat(500))
   await writeFile(resolve(harness, 'core/glossary.md'), 'y'.repeat(100))
-  await writeFile(resolve(harness, 'hooks/pre-task.md'), 'a'.repeat(2000))
-  await writeFile(resolve(harness, 'hooks/on-error.md'), 'b'.repeat(2000))
-  await writeFile(resolve(harness, 'hooks/post-task.md'), 'c'.repeat(1000))
+  // palavras soltas: uma letra repetida milhares de vezes leva segundos no tokenizador
+  await writeFile(resolve(harness, 'hooks/pre-task.md'), 'a '.repeat(1000))
+  await writeFile(resolve(harness, 'hooks/on-error.md'), 'b '.repeat(1000))
+  await writeFile(resolve(harness, 'hooks/post-task.md'), 'c '.repeat(500))
   await writeFile(resolve(harness, 'hooks/index.json'), JSON.stringify(hooksIndex))
   await writeFile(resolve(harness, 'commands/index.json'), JSON.stringify({ commands: [] }))
   await writeFile(resolve(harness, 'skills/index.json'), JSON.stringify({ skills: [] }))

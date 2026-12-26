@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { assertKnownFlags } from './cli-args.js'
+import { runDoctor } from './commands/doctor.js'
 import { runEvolution } from './commands/evolution.js'
 import { runFeedback } from './commands/feedback.js'
 import { runInit } from './commands/init.js'
@@ -26,6 +27,10 @@ const USAGE = `
     harness sync --only claude-code
     harness sync --force-context         Force context.md regeneration
     harness sync --watch                 Re-run sync when .harness/ changes
+
+    harness doctor                       Diagnostica a instalação (somente leitura)
+    harness doctor --strict              Avisos também saem com código 1 (CI)
+    harness doctor --json                Resultado em JSON
 
     harness memory status                Token counts for memory/*.md
     harness memory summarize [--backup]  AI summarize prompt when over threshold
@@ -131,6 +136,11 @@ async function main() {
     } else {
       await runSync(flags)
     }
+    return
+  }
+
+  if (command === 'doctor') {
+    await runDoctor(args)
     return
   }
 

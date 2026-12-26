@@ -44,7 +44,8 @@ export const BLOCK_END = '<!-- HARNESS:GENERATED:END -->'
 const START_RE = /^<!-- HARNESS:GENERATED:START\b.*-->\s*$/
 const END_RE = /^<!-- HARNESS:GENERATED:END -->\s*$/
 
-const NOT_OURS = 'arquivo existente não foi gerado pelo harness'
+export const NOT_OURS = 'arquivo existente não foi gerado pelo harness'
+export const EDITED_KEPT = 'gerado pelo harness e depois editado — mantido'
 
 export function hashContent(content: string | Buffer): string {
   let buf = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf-8')
@@ -168,6 +169,11 @@ export class OutputWriter {
 
   isOwned(abs: string): boolean {
     return this.files.has(this.key(abs))
+  }
+
+  /** Caminhos absolutos de tudo o que está no manifesto. */
+  ownedFiles(): string[] {
+    return [...this.files.keys()].map(k => resolve(this.root, k))
   }
 
   ownedUnder(prefixAbs: string): string[] {
@@ -327,7 +333,7 @@ export class OutputWriter {
       return this.push({
         path: abs,
         status: 'conflict',
-        reason: 'gerado pelo harness e depois editado — mantido',
+        reason: EDITED_KEPT,
       })
     }
 

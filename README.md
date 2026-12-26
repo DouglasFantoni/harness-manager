@@ -170,6 +170,11 @@ harness sync --only cursor      # só uma tool
 harness sync --force-context    # força regeneração do context.md
 harness sync --watch            # observa .harness/ e re-sincroniza
 
+# Diagnóstico (somente leitura, sem rede)
+harness doctor                  # o que está errado na instalação e como resolver
+harness doctor --strict         # avisos também saem com código 1 (CI)
+harness doctor --json           # resultado em JSON
+
 # Memory
 harness memory status             # tokens por arquivo de memory
 harness memory summarize          # prompt de condensação se acima do limite
@@ -199,6 +204,18 @@ harness prompt spec-implement   # implementa a partir de spec
 harness prompt spec-to-tests    # gera testes dos critérios de aceite
 harness prompt memory-summarize # condensa memory quando crescer demais
 ```
+
+### `harness doctor`
+
+Não altera nada: roda o `sync` em simulação e confere a instalação em volta dele. Cada achado traz um identificador, os caminhos e como resolver.
+
+| Severidade | Exemplos | Código de saída |
+|---|---|---|
+| Erro | pacote de terceiro no `package.json`, em scripts ou workflows; config inválida; credencial em URL de registry; `sync` que falharia ou não consegue atualizar um arquivo | 1 |
+| Aviso | arquivos desatualizados ou editados à mão; conflitos com arquivos seus; links quebrados; sobras de versões antigas; `context_file` que ninguém importa; contexto acima do limite | 0 (1 com `--strict`) |
+| Informação | link antigo da pasta inteira de skills; glossário vazio | 0 |
+
+No CI, sem os arquivos gerados no git, rode `harness sync` antes de `harness doctor --strict`. Num clone novo, gerados versionados e defasados aparecem como `unrecorded-generated`: o `sync` os atualiza, com cópia de segurança.
 
 ---
 

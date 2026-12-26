@@ -33,6 +33,14 @@ describe('cli', () => {
     await expect(cli('init', '--forse')).rejects.toMatchObject({ code: 1 })
     await expect(cli('sync', '--dryrun')).rejects.toMatchObject({ code: 1 })
     await expect(cli('sync', '--only')).rejects.toMatchObject({ code: 1 })
+    await expect(cli('doctor', '--fix')).rejects.toMatchObject({ code: 1 })
+    expect(await readdir(root)).toEqual([])
+  }, 20_000)
+
+  it('doctor sai com 1 e imprime JSON válido quando há erro', async () => {
+    const err = await cli('doctor', '--json').then(() => null, e => e)
+    expect(err.code).toBe(1)
+    expect(JSON.parse(err.stdout).findings[0].id).toBe('harness-missing')
     expect(await readdir(root)).toEqual([])
   }, 20_000)
 })
