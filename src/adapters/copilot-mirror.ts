@@ -3,6 +3,7 @@ import { matter } from '../frontmatter.js'
 import { resolve } from 'path'
 import { resolvePlaceholders } from '../resolver.js'
 import { escapesProject, OutputWriter, withWriter } from '../safe-write.js'
+import { splitFrontmatter } from '../skill-frontmatter.js'
 import { minify } from '../skill-minifier.js'
 import type { HookMeta, ProjectDetails, SkillMeta } from '../types.js'
 import { mirrorRootProblem } from './mirror-guard.js'
@@ -70,8 +71,7 @@ export async function mirrorHarnessForCopilot(opts: {
       const raw = (await out.read(minMd)) || (await readFile(skillMd, 'utf-8').catch(() => null))
       if (!raw) continue
 
-      const { content } = matter(raw)
-      const compact = minify(content)
+      const compact = minify(splitFrontmatter(raw).body)
       const dest = resolve(mirrorBase, 'skills', `${domain}.md`)
       const wrapped = `# Skill: ${domain}\n\n> Compact mirror — source: \`.harness/skills/${domain}/SKILL.md\`\n\n${compact}`
       await record(dest, wrapped)

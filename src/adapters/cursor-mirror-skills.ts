@@ -4,6 +4,7 @@ import { relative, resolve } from 'path'
 import { DEFAULT_AGENT_SKILLS_MIRROR_ROOT } from '../config.js'
 import { resolvePlaceholders } from '../resolver.js'
 import { OutputWriter, withWriter } from '../safe-write.js'
+import { splitFrontmatter } from '../skill-frontmatter.js'
 import type { ProjectDetails } from '../types.js'
 import { mirrorRootProblem } from './mirror-guard.js'
 import { escapesProject } from '../safe-write.js'
@@ -12,8 +13,13 @@ function yamlQuotedScalar(s: string): string {
   return JSON.stringify(s)
 }
 
-function buildFrontmatter(name: string, description: string): string {
-  return `---\nname: ${yamlQuotedScalar(name)}\ndescription: ${yamlQuotedScalar(description)}\n---`
+function buildFrontmatter(name: string, description: string, extra: Record<string, unknown> = {}): string {
+  // `name` e `description` vêm primeiro: é por essa forma que o espelho é reconhecido
+  const lines = [`name: ${yamlQuotedScalar(name)}`, `description: ${yamlQuotedScalar(description)}`]
+  for (const [key, value] of Object.entries(extra)) {
+    if (key !== 'name' && key !== 'description') lines.push(`${key}: ${JSON.stringify(value)}`)
+  }
+  return `---\n${lines.join('\n')}\n---`
 }
 
 /** First paragraph under `## Quando usar` (PT heading used by harness skills). */
@@ -111,9 +117,12 @@ export async function mirrorHarnessAgentSkills(opts: {
 
       if (await escapesProject(skillMdPath, projectRoot)) continue
       const raw = await readFile(skillMdPath, 'utf-8')
-      const description = extractQuandoUsarParagraph(raw) ?? `Harness skill: ${domain}`
+      // um só frontmatter no espelho: o da fonte é incorporado, não repetido
+      const { data, body } = splitFrontmatter(raw)
+      const own = typeof data.description === 'string' ? data.description.trim() : ''
+      const description = own || extractQuandoUsarParagraph(body) || `Harness skill: ${domain}`
       const destSkill = resolve(mirrorBase, 'skills', domain, 'SKILL.md')
-      const wrapped = `${buildFrontmatter(domain, description)}\n${raw}`
+      const wrapped = `${buildFrontmatter(domain, description, data)}\n${body}`
       await record(destSkill, wrapped)
 
       for await (const abs of walkFiles(domainPath)) {

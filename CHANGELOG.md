@@ -10,6 +10,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Não publicado]
 
 ### Adicionado
+- Frontmatter `name`/`description` nas skills do scaffold e da registry (1.0.1). Opcional: skills sem ele continuam funcionando e nenhum `SKILL.md` existente é alterado pelo `sync`. O espelho do Cursor usa a `description` da skill e não repete o frontmatter
 - `doctor`: avisa quando um `token_env` é ignorado por causa do nome.
 - `doctor`: lê `workspaces` e Dockerfiles, reconhece `npm x`/`bun x`, segue `@import` aninhado, não quebra com config malformada e não duplica `sync-blocked`.
 - `harness doctor`: diagnóstico somente leitura da instalação, com como resolver cada achado; sai com 1 em erro (`--strict` inclui avisos; `--json` para máquinas)
@@ -36,7 +37,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - Skills remotas sem Meta, falhas de verificação, placeholders crus, hooks acima do orçamento
 
 ### Alterado
-- O pacote passa a se chamar `kit-harness` (antes `@ai-harness/cli`, nome que no npm pertence a terceiro). Ainda não publicado. O comando `harness` continua igual e ganha o sinônimo `kit-harness`; o `.tgz` gerado é `kit-harness-<versão>.tgz`
+- O pacote passa a se chamar `kit-harness` (antes `@ai-harness/cli`, nome que no npm pertence a terceiro), publicado no npm com esse nome. O comando `harness` continua igual e ganha o sinônimo `kit-harness`; o `.tgz` gerado é `kit-harness-<versão>.tgz`
 - Um link por skill em vez de um link da pasta
 - Conteúdo gerado em bloco delimitado; `CLAUDE.md` e `.cursor/rules/` saem do `.gitignore` gerado
 - Comandos do Claude Code em `.claude/commands/harness/` (`/harness:*`)

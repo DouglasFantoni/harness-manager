@@ -62,8 +62,16 @@ describe('pacote de terceiro', () => {
     expect(lock.packages[''].name).toBe(PACKAGE_NAME)
     // `npx kit-harness` procura um binário com o nome do pacote
     expect(pkg.bin).toEqual({ harness: './dist/cli.js', 'kit-harness': './dist/cli.js' })
-    // ainda não publicado: `private` impede um `npm publish` por engano
-    expect(pkg.private).toBe(true)
+  })
+
+  it('o pacote está pronto para o npm publish', async () => {
+    const pkg = JSON.parse(await readFile(join(REPO, 'package.json'), 'utf-8'))
+    expect(pkg.private).toBeUndefined()
+    expect(pkg.license).toBe('MIT')
+    expect(pkg.repository.url).toBe('git+https://github.com/DouglasFantoni/harness-manager.git')
+    // dist/ não é versionado: sem isto, o publish levaria um build velho ou nenhum
+    expect(pkg.scripts.prepack).toContain('npm run build')
+    expect(pkg.files).toEqual(['dist/', 'scaffold/'])
   })
 
   it('reconhece a instalação local pelo nome atual ou pelo antigo a partir do código', async () => {
@@ -102,12 +110,13 @@ describe('pacote de terceiro', () => {
     }
   })
 
-  it('a documentação não afirma que o pacote já está no npm', async () => {
+  it('a documentação instala kit-harness pelo npm', async () => {
     const readme = await readFile(join(REPO, 'README.md'), 'utf-8')
-    expect(readme).toMatch(/ainda não está publicado no npm/)
-    for (const file of ['README.md', 'HOW_IT_WORKS.md', 'scaffold/README.md']) {
+    expect(readme).toMatch(/npm install -g kit-harness\b/)
+    expect(readme).toMatch(/npx kit-harness init\b/)
+    for (const file of ['README.md', 'CHANGELOG.md']) {
       const text = await readFile(join(REPO, file), 'utf-8')
-      expect(text, file).not.toMatch(/(npx|npm (i|install)( -g)?|pnpm add( -D)?|pnpm dlx) kit-harness\b/)
+      expect(text, file).not.toMatch(/ainda não (está |foi )?publicado/i)
     }
   })
 })

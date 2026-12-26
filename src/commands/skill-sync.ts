@@ -23,6 +23,7 @@ import {
 } from '../remote-meta.js'
 import { OutputWriter, withWriter } from '../safe-write.js'
 import { assertKnownFlags } from '../cli-args.js'
+import { keepLocalFrontmatter, renameInFrontmatter } from '../skill-frontmatter.js'
 
 function harnessDir() { return resolve(process.cwd(), '.harness') }
 function skillsDir() { return resolve(harnessDir(), 'skills') }
@@ -113,7 +114,7 @@ export async function runSkillAdd(args: string[]): Promise<void> {
   }
 
   const version = extractVersion(remote) ?? undefined
-  const withMeta = injectLocalMeta(remote, {
+  const withMeta = injectLocalMeta(renameInFrontmatter(remote, installName), {
     source: url,
     version,
     synced_at: today(),
@@ -188,7 +189,7 @@ async function syncSkill(name: string, out: OutputWriter, dryRun: boolean): Prom
 
   if (!remoteVersion) {
     const current = injectCustomBlock(local, extractCustomBlock(local))
-    if (sameIgnoringSyncDate(mergeSkill(local, remote, meta), current)) {
+    if (sameIgnoringSyncDate(mergeSkill(local, remote, meta, name), current)) {
       return { skill: name, status: 'up-to-date', fromVersion: meta.version ?? 'sem versão' }
     }
   }
@@ -201,7 +202,7 @@ async function syncSkill(name: string, out: OutputWriter, dryRun: boolean): Prom
     }
   }
 
-  const written = await writeRemoteItem(out, skillPath, mergeSkill(local, remote, meta))
+  const written = await writeRemoteItem(out, skillPath, mergeSkill(local, remote, meta, name))
   if (written.status === 'conflict') {
     return { skill: name, status: 'error', error: written.reason }
   }
@@ -281,13 +282,14 @@ async function checkUpdates(target?: string): Promise<void> {
  * - Todo o restante do conteúdo
  * - version (atualiza para a versão remota)
  */
-function mergeSkill(local: string, remote: string, localMeta: SkillMeta): string {
+function mergeSkill(local: string, remote: string, localMeta: SkillMeta, name: string): string {
   // 1. Extrai customizações locais
   const customBlock = extractCustomBlock(local)
 
   // 2. Injeta meta local no remote (preserva source, sync; atualiza synced_at)
   const remoteVersion = extractVersion(remote)
-  const merged = injectLocalMeta(remote, {
+  const source = keepLocalFrontmatter(renameInFrontmatter(remote, name), local)
+  const merged = injectLocalMeta(source, {
     source: localMeta.source,
     version: remoteVersion ?? localMeta.version,
     synced_at: today(),

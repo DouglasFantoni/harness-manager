@@ -1,5 +1,6 @@
 import { readFile } from 'fs/promises'
 import { matter } from '../frontmatter.js'
+import { splitFrontmatter } from '../skill-frontmatter.js'
 import { basename, resolve } from 'path'
 import { DEFAULT_AGENT_SKILLS_MIRROR_ROOT } from '../config.js'
 import { glossaryPointer } from '../content-status.js'
@@ -138,7 +139,8 @@ export class CursorAdapter {
 
       // Usa a versão minificada se existir, senão a completa
       const minRaw = await out.read(minPath)
-      const content = minRaw ?? raw
+      // o frontmatter da skill não pode aparecer no meio da regra
+      const content = splitFrontmatter(minRaw ?? raw).body
 
       const mdc = this.buildMdc({
         description: mapping.description,

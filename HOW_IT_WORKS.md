@@ -34,6 +34,8 @@ Três arquivos que a IA carrega em toda sessão:
 
 Skills são o conhecimento especializado para partes específicas do projeto. Uma skill de folha de pagamento sabe sobre a tabela progressiva do INSS, o padrão `taxSnapshot`, qual pacote é o canônico. Uma skill de NFS-e sabe sobre os requisitos de criptografia do certificado digital.
 
+Cada `SKILL.md` começa com frontmatter `name`/`description`, que as ferramentas usam para escolher a skill (opcional: skills antigas sem ele continuam valendo).
+
 A IA carrega apenas a skill relevante para a task atual — não tudo de uma vez. Cada skill declara seu budget de contexto (tokens estimados), quais commands a requerem e quais outras skills a complementam.
 
 Toda skill tem `examples/good/` e `examples/bad/` — código concreto mostrando o padrão correto e o anti-padrão, com comentários explicando o porquê.

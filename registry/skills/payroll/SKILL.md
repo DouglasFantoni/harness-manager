@@ -1,9 +1,14 @@
+---
+name: payroll
+description: "Cálculo de folha de pagamento. Use ao criar, editar ou revisar INSS, IRRF, FGTS, férias, 13º, rescisão, tabelas de tributação ou eSocial de folha."
+---
+
 # Skill: Payroll
 
 ## Meta
 
 ```yaml
-version: "1.0.0"
+version: "1.0.1"
 domain: "domínio"
 weight: ~800
 exposes_command: []

@@ -1,3 +1,8 @@
+---
+name: harness-orchestrator
+description: "Popula o harness com o conteúdo real do projeto usando IA. Use quando o usuário invocar /setup, geralmente logo após o harness init."
+---
+
 # Skill: Harness Orchestrator
 
 ## Meta

@@ -1,9 +1,14 @@
+---
+name: nextjs
+description: "Convenções de Next.js. Use ao criar, editar ou revisar pages, layouts, server e client components, actions, route handlers ou configuração."
+---
+
 # Skill: Next.js
 
 ## Meta
 
 ```yaml
-version: "1.0.0"
+version: "1.0.1"
 domain: "frontend"
 weight: ~650
 exposes_command: []

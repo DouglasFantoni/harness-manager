@@ -30,6 +30,8 @@ de `.harness/memory/mistakes.md`.
 
 ## Diretrizes
 
+- **Frontmatter**: `name` igual ao nome da pasta (minúsculas, números e hífens) e `description`
+  em uma frase com o que a skill faz e quando usar.
 - **`Quando usar`**: Quais arquivos ou tasks disparam esta skill? Seja específico.
 - **`Quando NÃO usar`**: Quais situações parecidas mas diferentes não usam esta skill?
 - **`Contexto essencial`**: Apenas o que a IA realmente precisa saber para não errar.
