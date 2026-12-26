@@ -154,37 +154,25 @@ describe('autoRegister', () => {
       expect(result.skills[0].sync).toBe(false)
     })
 
-    it('injeta sync: false no SKILL.md se ausente', async () => {
-      await writeSkill('sem-sync', SKILL_WITHOUT_META)
-      await writeFile(
-        resolve(TMP, '.harness/skills/index.json'),
-        JSON.stringify({ skills: currentSkills })
-      )
+    it('não altera o SKILL.md e lê a descrição do frontmatter', async () => {
+      const content = `---\ndescription: Faz X\n---\n${SKILL_WITHOUT_META}\n\`\`\`yaml\nweight: 9\n\`\`\`\n`
+      await writeSkill('sem-sync', content)
 
       const { autoRegister } = await import('../../src/auto-register.js')
-      await autoRegister(currentSkills, [], currentHooks)
+      const result = await autoRegister(currentSkills, [], currentHooks)
 
-      const updated = await readFile(
-        resolve(TMP, '.harness/skills/sem-sync/SKILL.md'), 'utf-8'
-      )
-      expect(updated).toContain('sync: false')
+      expect(result.skills[0].description).toBe('Faz X')
+      expect(result.skills[0].weight).toBe(500) // exemplo yaml não é Meta
+      expect(await readFile(resolve(TMP, '.harness/skills/sem-sync/SKILL.md'), 'utf-8')).toBe(content)
     })
 
-    it('adiciona seção CUSTOM ao SKILL.md se ausente', async () => {
-      await writeSkill('sem-custom', BASE_SKILL)
-      await writeFile(
-        resolve(TMP, '.harness/skills/index.json'),
-        JSON.stringify({ skills: currentSkills })
-      )
+    it('index.json inválido é erro, não é regravado', async () => {
+      await writeSkill('minha-skill', BASE_SKILL)
+      await writeFile(resolve(TMP, '.harness/skills/index.json'), '{')
 
       const { autoRegister } = await import('../../src/auto-register.js')
-      await autoRegister(currentSkills, [], currentHooks)
-
-      const updated = await readFile(
-        resolve(TMP, '.harness/skills/sem-custom/SKILL.md'), 'utf-8'
-      )
-      expect(updated).toContain('HARNESS:CUSTOM:START')
-      expect(updated).toContain('HARNESS:CUSTOM:END')
+      await expect(autoRegister(currentSkills, [], currentHooks)).rejects.toThrow('JSON inválido')
+      expect(await readFile(resolve(TMP, '.harness/skills/index.json'), 'utf-8')).toBe('{')
     })
 
     it('persiste no index.json', async () => {
@@ -280,61 +268,16 @@ describe('autoRegister', () => {
   })
 
   describe('rules', () => {
-    it('injeta meta em rule pack sem meta', async () => {
-      await writeRule('minhas-regras')
+    it('não altera rule packs', async () => {
+      await writeRule('local-rules')
+      const path = resolve(TMP, '.harness/core/rules/local-rules.md')
+      const original = await readFile(path, 'utf-8')
 
       const { autoRegister } = await import('../../src/auto-register.js')
       const result = await autoRegister(currentSkills, [], currentHooks)
 
-      expect(result.rules).toContain('minhas-regras.md')
-    })
-
-    it('não injeta meta em rule pack que já tem', async () => {
-      await writeRule('com-meta', `# Rules: Com Meta\n\n## Meta\n\n\`\`\`yaml\nsync: false\n\`\`\`\n\n## Regras\n\n- Regra.\n`)
-
-      const { autoRegister } = await import('../../src/auto-register.js')
-      const result = await autoRegister(currentSkills, [], currentHooks)
-
-      expect(result.rules).not.toContain('com-meta.md')
-    })
-
-    it('meta injetado tem sync: false', async () => {
-      await writeRule('local-rules')
-
-      const { autoRegister } = await import('../../src/auto-register.js')
-      await autoRegister(currentSkills, [], currentHooks)
-
-      const content = await readFile(
-        resolve(TMP, '.harness/core/rules/local-rules.md'), 'utf-8'
-      )
-      expect(content).toContain('sync: false')
-    })
-
-    it('adiciona seção CUSTOM ao rule pack', async () => {
-      await writeRule('local-rules')
-
-      const { autoRegister } = await import('../../src/auto-register.js')
-      await autoRegister(currentSkills, [], currentHooks)
-
-      const content = await readFile(
-        resolve(TMP, '.harness/core/rules/local-rules.md'), 'utf-8'
-      )
-      expect(content).toContain('HARNESS:CUSTOM:START')
-    })
-
-    it('dry-run não escreve arquivos', async () => {
-      await writeRule('local-rules')
-      const original = await readFile(
-        resolve(TMP, '.harness/core/rules/local-rules.md'), 'utf-8'
-      )
-
-      const { autoRegister } = await import('../../src/auto-register.js')
-      await autoRegister(currentSkills, [], currentHooks, true)
-
-      const after = await readFile(
-        resolve(TMP, '.harness/core/rules/local-rules.md'), 'utf-8'
-      )
-      expect(after).toBe(original)
+      expect(result.rules).toEqual([])
+      expect(await readFile(path, 'utf-8')).toBe(original)
     })
   })
 

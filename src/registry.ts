@@ -24,6 +24,19 @@ export async function loadRegistry(): Promise<Registry> {
   return { commands, skills, hooks, skillGlobs }
 }
 
+function parseJson<T>(raw: string, path: string): T {
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    throw new Error(`JSON inválido: ${path}`)
+  }
+}
+
+/** O índice em Markdown só substitui um JSON que não existe. */
+function rethrowUnlessMissing(err: unknown): void {
+  if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+}
+
 // ─── Commands ─────────────────────────────────────────────────────────────────
 
 async function loadCommands(): Promise<CommandMeta[]> {
@@ -31,9 +44,11 @@ async function loadCommands(): Promise<CommandMeta[]> {
   const jsonPath = resolve(harnessRoot(), 'commands/index.json')
   try {
     const raw = await readFile(jsonPath, 'utf-8')
-    const { commands } = JSON.parse(raw) as { commands: CommandMeta[] }
+    const { commands } = parseJson<{ commands: CommandMeta[] }>(raw, jsonPath)
     return commands
-  } catch {}
+  } catch (err) {
+    rethrowUnlessMissing(err)
+  }
 
   // 2. Fallback: parseia _index.md legado
   return parseCommandsMarkdown()
@@ -83,9 +98,11 @@ async function loadSkills(): Promise<SkillMeta[]> {
   const jsonPath = resolve(harnessRoot(), 'skills/index.json')
   try {
     const raw = await readFile(jsonPath, 'utf-8')
-    const { skills } = JSON.parse(raw) as { skills: SkillMeta[] }
+    const { skills } = parseJson<{ skills: SkillMeta[] }>(raw, jsonPath)
     return skills
-  } catch {}
+  } catch (err) {
+    rethrowUnlessMissing(err)
+  }
 
   // 2. Fallback: parseia _index.md legado
   return parseSkillsMarkdown()
@@ -124,9 +141,11 @@ async function loadHooks(): Promise<HookMeta[]> {
   const jsonPath = resolve(harnessRoot(), 'hooks/index.json')
   try {
     const raw = await readFile(jsonPath, 'utf-8')
-    const { hooks } = JSON.parse(raw) as { hooks: HookMeta[] }
+    const { hooks } = parseJson<{ hooks: HookMeta[] }>(raw, jsonPath)
     return hooks
-  } catch {}
+  } catch (err) {
+    rethrowUnlessMissing(err)
+  }
 
   // 2. Fallback: parseia _index.md legado
   return parseHooksMarkdown()

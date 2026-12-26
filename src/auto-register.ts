@@ -1,12 +1,14 @@
 import { readFile, writeFile, readdir, access } from 'fs/promises'
+import matter from 'gray-matter'
 import { resolve } from 'path'
+import { findMetaFence } from './remote-meta.js'
 import type { SkillMeta, CommandMeta, HookMeta } from './types.js'
 
 function harnessRoot() { return resolve(process.cwd(), '.harness') }
 
 export interface AutoRegisterResult {
   skills: SkillMeta[]
-  rules: string[]    // packs que receberam meta injetado
+  rules: string[]    // sempre vazio: rule packs não são mais alterados
   hooks: HookMeta[]
 }
 
@@ -23,13 +25,12 @@ export async function autoRegister(
   currentHooks: HookMeta[],
   dryRun = false,
 ): Promise<AutoRegisterResult> {
-  const [newSkills, newRules, newHooks] = await Promise.all([
+  const [newSkills, newHooks] = await Promise.all([
     discoverSkills(currentSkills, dryRun),
-    discoverRules(dryRun),
     discoverHooks(currentHooks, dryRun),
   ])
 
-  return { skills: newSkills, rules: newRules, hooks: newHooks }
+  return { skills: newSkills, rules: [], hooks: newHooks }
 }
 
 // ─── Skills ───────────────────────────────────────────────────────────────────
@@ -58,57 +59,17 @@ async function discoverSkills(current: SkillMeta[], dryRun: boolean): Promise<Sk
     const raw = await readFile(skillPath, 'utf-8')
     const meta = extractSkillMeta(raw, name)
 
-    // Garante que o SKILL.md tem Meta mínimo — injeta se ausente
-    const updated = ensureSkillMeta(raw, meta)
-    if (updated !== raw && !dryRun) {
-      await writeFile(skillPath, updated, 'utf-8')
-    }
-
     newSkills.push(meta)
   }
 
   if (newSkills.length > 0 && !dryRun) {
     const jsonPath = resolve(harnessRoot(), 'skills/index.json')
-    const existing = await readJsonFile<{ skills: SkillMeta[] }>(jsonPath, { skills: [] })
+    const existing = await readJsonFile<{ skills: SkillMeta[] }>(jsonPath, { skills: [...current] })
     existing.skills.push(...newSkills)
     await writeFile(jsonPath, JSON.stringify(existing, null, 2) + '\n', 'utf-8')
   }
 
   return newSkills
-}
-
-// ─── Rules ────────────────────────────────────────────────────────────────────
-
-async function discoverRules(dryRun: boolean): Promise<string[]> {
-  const rulesDir = resolve(harnessRoot(), 'core/rules')
-  const injected: string[] = []
-
-  let entries: string[] = []
-  try {
-    const files = await readdir(rulesDir, { withFileTypes: true })
-    entries = files
-      .filter(f => f.isFile() && f.name.endsWith('.md') && !f.name.startsWith('_'))
-      .map(f => f.name)
-  } catch {
-    return []
-  }
-
-  for (const fileName of entries) {
-    const filePath = resolve(rulesDir, fileName)
-    const raw = await readFile(filePath, 'utf-8')
-
-    // Verifica se tem Meta com sync declarado
-    if (hasMeta(raw)) continue
-
-    // Injeta Meta mínimo — marca como local
-    const name = fileName.replace('.md', '')
-    const withMeta = injectRuleMeta(raw, name)
-
-    if (!dryRun) await writeFile(filePath, withMeta, 'utf-8')
-    injected.push(fileName)
-  }
-
-  return injected
 }
 
 // ─── Hooks ────────────────────────────────────────────────────────────────────
@@ -149,7 +110,7 @@ async function discoverHooks(current: HookMeta[], dryRun: boolean): Promise<Hook
 
   if (newHooks.length > 0 && !dryRun) {
     const jsonPath = resolve(harnessRoot(), 'hooks/index.json')
-    const existing = await readJsonFile<{ hooks: HookMeta[] }>(jsonPath, { hooks: [] })
+    const existing = await readJsonFile<{ hooks: HookMeta[] }>(jsonPath, { hooks: [...current] })
     existing.hooks.push(...newHooks)
     await writeFile(jsonPath, JSON.stringify(existing, null, 2) + '\n', 'utf-8')
   }
@@ -159,31 +120,23 @@ async function discoverHooks(current: HookMeta[], dryRun: boolean): Promise<Hook
 
 // ─── Extração de Meta de Skills ───────────────────────────────────────────────
 
+/** Lê o Meta (ou o frontmatter) sem alterar o SKILL.md. */
 function extractSkillMeta(content: string, name: string): SkillMeta {
-  const defaults: SkillMeta = {
-    name,
-    domain: '',
-    weight: 500,
-    description: undefined,
-    exposes_command: [],
-    required_by: [],
-    load_with: [],
-    conflicts_with: [],
-    globs: [],
-    source: null,
-    sync: false,
+  let description: string | undefined
+  try {
+    const value = matter(content, {}).data.description
+    if (typeof value === 'string') description = value
+  } catch {
+    // frontmatter inválido: segue sem descrição
   }
 
-  const metaMatch = content.match(/```yaml\n([\s\S]*?)```/)
-  if (!metaMatch) return defaults
-
-  const yaml = metaMatch[1]
+  const yaml = findMetaFence(content)?.yaml ?? ''
 
   return {
-    ...defaults,
+    name,
     domain:          extractYamlString(yaml, 'domain') ?? '',
     weight:          extractYamlNumber(yaml, 'weight') ?? 500,
-    description:     extractYamlString(yaml, 'description') ?? undefined,
+    description:     extractYamlString(yaml, 'description') ?? description,
     exposes_command: extractYamlArray(yaml, 'exposes_command'),
     required_by:     extractYamlArray(yaml, 'required_by'),
     load_with:       extractYamlArray(yaml, 'load_with'),
@@ -192,74 +145,6 @@ function extractSkillMeta(content: string, name: string): SkillMeta {
     source:          null,   // sempre null para skills locais
     sync:            false,  // sempre false — é local
   }
-}
-
-/**
- * Garante que o SKILL.md tem os campos obrigatórios no Meta.
- * Injeta sync: false e source: null se ausentes.
- * Adiciona seção CUSTOM se ausente.
- */
-function ensureSkillMeta(content: string, meta: SkillMeta): string {
-  let result = content
-
-  // Adiciona seção Meta se não existir
-  if (!hasMeta(result)) {
-    const metaBlock = `## Meta
-
-\`\`\`yaml
-domain: "${meta.domain || ''}"
-weight: ~${meta.weight}
-exposes_command: []
-required_by: []
-load_with: []
-conflicts_with: []
-globs: []
-sync: false
-\`\`\`
-
-`
-    // Insere após o título
-    result = result.replace(/^(# Skill:.*\n)/, `$1\n${metaBlock}`)
-  } else {
-    // Meta existe — garante sync: false se ausente
-    const metaMatch = result.match(/(```yaml\n)([\s\S]*?)(```)/)
-    if (metaMatch && !metaMatch[2].includes('sync:')) {
-      result = result.replace(
-        /(```yaml\n[\s\S]*?)(```)/,
-        `$1sync: false\n$2`
-      )
-    }
-  }
-
-  // Adiciona seção CUSTOM se ausente
-  if (!result.includes('HARNESS:CUSTOM:START')) {
-    result = result.trimEnd() + '\n\n## Customizações do projeto\n\n<!-- HARNESS:CUSTOM:START -->\n<!-- HARNESS:CUSTOM:END -->\n'
-  }
-
-  return result
-}
-
-// ─── Injeção de Meta em Rules ─────────────────────────────────────────────────
-
-function injectRuleMeta(content: string, name: string): string {
-  const metaBlock = `## Meta
-
-\`\`\`yaml
-version: "1.0.0"
-category: "${name}"
-sync: false
-\`\`\`
-
-`
-  // Insere após o título
-  const withMeta = content.replace(/^(# Rules?:.*\n)/, `$1\n${metaBlock}`)
-
-  // Adiciona seção CUSTOM se ausente
-  if (!withMeta.includes('HARNESS:CUSTOM:START')) {
-    return withMeta.trimEnd() + '\n\n## Customizações do projeto\n\n<!-- HARNESS:CUSTOM:START -->\n<!-- HARNESS:CUSTOM:END -->\n'
-  }
-
-  return withMeta
 }
 
 // ─── Inferência de Hook ───────────────────────────────────────────────────────
@@ -288,10 +173,6 @@ function inferHookWeight(content: string): number {
 
 // ─── Helpers YAML ─────────────────────────────────────────────────────────────
 
-function hasMeta(content: string): boolean {
-  return content.includes('```yaml')
-}
-
 function extractYamlString(yaml: string, key: string): string | null {
   const match = yaml.match(new RegExp(`${key}:\\s*["']?([^"'\\n\\[\\]]+)["']?`))
   return match?.[1]?.trim() ?? null
@@ -313,12 +194,19 @@ function extractYamlArray(yaml: string, key: string): string[] {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+/** Só arquivo ausente usa o padrão: JSON inválido seria regravado só com os itens novos. */
 async function readJsonFile<T>(path: string, fallback: T): Promise<T> {
+  let raw: string
   try {
-    const raw = await readFile(path, 'utf-8')
+    raw = await readFile(path, 'utf-8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return fallback
+    throw err
+  }
+  try {
     return JSON.parse(raw) as T
   } catch {
-    return fallback
+    throw new Error(`JSON inválido: ${path}`)
   }
 }
 

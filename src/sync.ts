@@ -134,13 +134,6 @@ export async function runSync(flags: SyncFlags): Promise<void> {
     registry.hooks.push(...registered.hooks)
     console.log()
   }
-  if (registered.rules.length > 0) {
-    registered.rules.forEach(r =>
-      console.log(`🆕 rule pack detectado: ${r} (meta injetado)`)
-    )
-    console.log()
-  }
-
   // Peso real de cada hook (só em memória; o index.json não é regravado)
   for (const hook of registry.hooks) {
     const raw = await readFile(resolve(process.cwd(), '.harness/hooks', hook.file), 'utf-8').catch(() => null)
