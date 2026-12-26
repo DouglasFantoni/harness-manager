@@ -109,7 +109,7 @@ harness prompt skill-create
 O output é um prompt. Execute-o com os arquivos do domínio como contexto.
 
 - Caminho de saída: `.harness/skills/{dominio}/SKILL.md`
-- Após criar: adicionar entrada em `.harness/skills/_index.md`
+- Após criar: rode `harness sync` (o registro é automático; `_index.md` é gerado)
 
 ---
 
@@ -173,7 +173,8 @@ Sempre terminar com um resumo para o desenvolvedor:
 ## Notas importantes
 
 - **Nunca sobrescrever conteúdo existente sem verificar** — se o arquivo já tem
-  entradas, adicionar ao invés de substituir (exceto `rules.md` que é substituição)
+  entradas, adicionar ao invés de substituir. Em `rules.md`, mostre o diff e peça
+  aprovação antes de gravar
 - **Qualidade sobre quantidade** — é melhor gerar menos entradas corretas do que
   muitas entradas genéricas. Instrua os sub-agentes a serem conservadores.
 - **O desenvolvedor revisa** — o output desta skill é um rascunho, não um produto final.
