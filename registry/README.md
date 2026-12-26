@@ -90,6 +90,6 @@ harness rule-sync --check      # verifica versões
 | Pack | Descrição | Versão |
 |------|-----------|--------|
 | `typescript` | Tipos, imports, nullability, async, validação | 1.0.0 |
-| `nestjs` | Estrutura, providers, DTOs, config, exceptions | 1.0.1 |
+| `nestjs` | Estrutura, providers, DTOs, config, exceptions | 1.0.0 |
 | `security` | Dados sensíveis, auth, inputs, APIs, dependências | 1.0.0 |
 | `git` | Commits, branches, PRs, o que nunca fazer | 1.0.0 |

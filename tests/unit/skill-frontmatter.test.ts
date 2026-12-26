@@ -22,6 +22,18 @@ describe('skills do scaffold e da registry', () => {
     })
   }
 
+  it('as tabelas do registry/README.md acompanham o manifest', async () => {
+    const manifest = JSON.parse(await readFile(join(repo, 'registry/manifest.json'), 'utf-8'))
+    const readme = await readFile(join(repo, 'registry/README.md'), 'utf-8')
+    const [skills, packs] = readme.split(/^### Rule packs.*$|^\| Pack \|.*$/m)
+    for (const [items, table] of [[manifest.skills, skills], [manifest.rule_packs, packs]]) {
+      for (const { name, version } of items) {
+        const row = table.split('\n').find((l: string) => l.startsWith(`| \`${name}\` |`))
+        expect(row, name).toMatch(new RegExp(`\\| ${version.replace(/\./g, '\\.')} \\|\\s*$`))
+      }
+    }
+  })
+
   it('a versão no manifest acompanha o Meta', async () => {
     const manifest = JSON.parse(await readFile(join(repo, 'registry/manifest.json'), 'utf-8'))
     for (const s of manifest.skills) {
@@ -37,6 +49,25 @@ describe('frontmatter', () => {
     const invalid = '---\nname: [\n---\ncorpo\n'
     expect(splitFrontmatter(invalid).body).toBe(invalid)
     expect(splitFrontmatter(invalid).body).toBe(invalid)
+  })
+
+  it('não confunde separador horizontal, lista ou texto solto com frontmatter', () => {
+    for (const content of [
+      '---\n\n## Quando usar\n\n---\n\ncorpo\n',
+      '---\nUm aviso no topo.\n---\ncorpo\n',
+      '---\n- um\n- dois\n---\ncorpo\n',
+    ]) {
+      expect(splitFrontmatter(content), content).toEqual({ data: {}, body: content })
+      expect(keepLocalFrontmatter(WITHOUT, content), content).toBe(WITHOUT)
+    }
+  })
+
+  it('reconhece o frontmatter de arquivo salvo com BOM', () => {
+    const bom = '\uFEFF' + WITH
+    expect(splitFrontmatter(bom).data.name).toBe('nestjs')
+    expect(splitFrontmatter(bom).body).not.toContain('name:')
+    expect(keepLocalFrontmatter(WITHOUT, bom)).toBe('---\nname: nestjs\ndescription: "Convenções"\n---\n' + WITHOUT)
+    expect(renameInFrontmatter(bom, 'org-nestjs')).toBe(WITH.replace('name: nestjs', 'name: org-nestjs'))
   })
 
   it('continua no topo depois do Meta local', () => {

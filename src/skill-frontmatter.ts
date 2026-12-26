@@ -6,9 +6,15 @@ import { matter } from './frontmatter.js'
  */
 
 const BLOCK = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/
+// a primeira linha útil precisa ser uma chave: um `---` de separador não abre frontmatter
+const FIRST_KEY = /^---[ \t]*\r?\n(?:#.*\r?\n)*[\p{L}\p{N}_."'-]+[ \t]*:(\s)/u
+
+/** O Windows costuma salvar com BOM, que esconderia o `---` inicial. */
+const withoutBom = (content: string) => content.replace(/^\uFEFF/, '')
 
 export function frontmatterBlock(content: string): string {
-  return content.match(BLOCK)?.[0] ?? ''
+  const text = withoutBom(content)
+  return FIRST_KEY.test(text) ? text.match(BLOCK)?.[0] ?? '' : ''
 }
 
 /** Campos e corpo. Sem frontmatter, ou com YAML inválido, o conteúdo volta inteiro. */
@@ -24,10 +30,11 @@ export function splitFrontmatter(content: string): { data: Record<string, unknow
 
 /** As ferramentas exigem `name` igual ao nome da pasta. Sem o campo, nada muda. */
 export function renameInFrontmatter(content: string, name: string): string {
-  const block = frontmatterBlock(content)
-  const current = splitFrontmatter(content).data.name
+  const text = withoutBom(content)
+  const block = frontmatterBlock(text)
+  const current = splitFrontmatter(text).data.name
   if (current === undefined || current === name) return content
-  return block.replace(/^name:.*?(?=\r?$)/m, () => `name: ${name}`) + content.slice(block.length)
+  return block.replace(/^name:.*?(?=\r?$)/m, () => `name: ${name}`) + text.slice(block.length)
 }
 
 /** Leva o frontmatter local para uma versão remota que não tem nenhum. */
