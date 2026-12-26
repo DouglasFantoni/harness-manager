@@ -17,7 +17,7 @@ const [,, command, ...args] = process.argv
 const USAGE = `
   AI Harness — usage:
 
-    npx @ai-harness/cli init             Bootstrap harness in current project
+    harness init [--force]               Bootstrap harness in current project
     harness sync                         Regenerate adapters for active tools
     harness sync --dry-run               Preview without writing files
     harness sync --only cursor           Only generate for one tool

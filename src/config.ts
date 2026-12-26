@@ -19,10 +19,10 @@ export async function loadConfig(): Promise<{ config: HarnessConfig; project: Pr
 
   const [configRaw, projectRaw] = await Promise.all([
     readFile(resolve(root, 'harness.config.json'), 'utf-8').catch(() => {
-      throw new Error('.harness/harness.config.json não encontrado. Rode: npx @ai-harness/cli init')
+      throw new Error('.harness/harness.config.json não encontrado. Rode: harness init')
     }),
     readFile(resolve(root, 'project-details.json'), 'utf-8').catch(() => {
-      throw new Error('.harness/project-details.json não encontrado. Rode: npx @ai-harness/cli init')
+      throw new Error('.harness/project-details.json não encontrado. Rode: harness init')
     }),
   ])
 

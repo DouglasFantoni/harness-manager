@@ -9,6 +9,7 @@ import { generateContext } from './context-gen.js'
 import { legacyIgnoreWarnings, updateGitignore } from './gitignore.js'
 import { generateIndexFiles } from './index-generator.js'
 import { loadRegistry } from './registry.js'
+import { warnThirdPartyHarnessDep } from './package-check.js'
 import { resetWarnings } from './resolver.js'
 import { OutputWriter, WriteResult, WriteStatus } from './safe-write.js'
 import { generateSkillMinFiles } from './skill-minifier.js'
@@ -57,6 +58,8 @@ export async function runSync(flags: SyncFlags): Promise<void> {
   }
 
   const { config, project } = await loadConfig()
+
+  await warnThirdPartyHarnessDep(process.cwd())
 
   const writer = await OutputWriter.open(process.cwd(), { dryRun: flags.dryRun })
   try {

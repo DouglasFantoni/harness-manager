@@ -87,7 +87,7 @@ Dois comandos. Só isso.
 
 ```bash
 # Primeira vez — bootstrapa .harness/ no seu projeto
-npx @ai-harness/cli init
+harness init
 
 # Uso diário — regenera os adapters para as tools ativas
 harness sync

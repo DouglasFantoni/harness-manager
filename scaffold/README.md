@@ -22,7 +22,7 @@ A assertividade cresce porque:
 
 ```bash
 # Na raiz do projeto
-npx harness sync --init
+harness init
 ```
 
 O `--init` detecta automaticamente o projeto e gera o `project-details.json` com base em:
@@ -45,13 +45,13 @@ Após a detecção, o harness **para e pede revisão**:
    • Confirme se todos os commands estão corretos
    • Remova entradas de stack incorretas
 
-   Depois de revisar: npx harness sync
+   Depois de revisar: harness sync
 ```
 
 Depois de revisar:
 
 ```bash
-npx harness sync
+harness sync
 ```
 
 ---
@@ -429,20 +429,20 @@ O harness evolui por **ação explícita do usuário**, não automaticamente. Is
 
 ```bash
 # Uso normal — regenera adapters para todas as tools ativas
-npx harness sync
+harness sync
 
 # Primeira vez — detecta o projeto e gera project-details.json
-npx harness sync --init
+harness init
 
 # Mostra o que seria gerado sem escrever nada
-npx harness sync --dry-run
+harness sync --dry-run
 
 # Só uma tool específica
-npx harness sync --only cursor
-npx harness sync --only claude-code
+harness sync --only cursor
+harness sync --only claude-code
 
 # Força regeneração do context.md mesmo sem mudanças detectadas
-npx harness sync --force-context
+harness sync --force-context
 ```
 
 ### O que o sync nunca sobrescreve
@@ -483,7 +483,7 @@ Se o projeto for open source ou contiver paths sensíveis:
 
 ```bash
 # 1. Instala o harness
-npx harness sync --init
+harness init
 
 # 2. Revisa o project-details.json gerado
 # (veja os hints exibidos no terminal)
@@ -493,7 +493,7 @@ npx harness sync --init
 # 5. Cria as skills do seu domínio em skills/{domain}/
 
 # 6. Gera os adapters
-npx harness sync
+harness sync
 
 # 7. Adiciona o script ao package.json
 ```

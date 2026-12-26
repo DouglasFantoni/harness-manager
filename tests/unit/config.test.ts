@@ -116,7 +116,7 @@ describe('loadConfig', () => {
     it('mensagem de erro inclui instrução de como resolver', async () => {
       await writeHarness(null, null)
       const { loadConfig } = await import('../../src/config.js')
-      await expect(loadConfig()).rejects.toThrow('npx @ai-harness/cli init')
+      await expect(loadConfig()).rejects.toThrow('harness init')
     })
   })
 

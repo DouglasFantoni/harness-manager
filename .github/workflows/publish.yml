@@ -1,4 +1,4 @@
-name: Publish
+name: Release
 
 on:
   push:
@@ -6,8 +6,8 @@ on:
       - 'v*'
 
 jobs:
-  publish:
-    name: Publish to npm
+  release:
+    name: GitHub Release
     runs-on: ubuntu-latest
 
     permissions:
@@ -22,7 +22,6 @@ jobs:
         with:
           node-version: 20
           cache: npm
-          registry-url: https://registry.npmjs.org/
 
       - name: Install dependencies
         run: npm ci
@@ -36,10 +35,8 @@ jobs:
       - name: Smoke test
         run: node dist/cli.js --help
 
-      - name: Publish to npm
-        run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Pack
+        run: npm pack
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -47,3 +44,4 @@ jobs:
           generate_release_notes: true
           files: |
             CHANGELOG.md
+            *.tgz

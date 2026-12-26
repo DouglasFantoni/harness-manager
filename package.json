@@ -1,6 +1,7 @@
 {
   "name": "@ai-harness/cli",
   "version": "1.0.0",
+  "private": true,
   "description": "AI Harness Framework — bootstrap and sync context for AI tools in any project",
   "type": "module",
   "main": "./dist/index.js",
@@ -19,7 +20,6 @@
     "dev:sync": "tsx src/cli.ts sync",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf dist",
-    "prepublishOnly": "npm run clean && npm run build",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"

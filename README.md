@@ -25,15 +25,23 @@
 
 ## Instalação
 
+> **Este projeto não está publicado no npm.** Os nomes `@ai-harness/cli`, `harness` e `harness-manager` no registry são pacotes de terceiros: não os instale e não use `npx` para rodar o harness. Instale a partir do código:
+
 ```bash
-# Clona e builda localmente (até publicação no npm)
 git clone https://github.com/DouglasFantoni/harness-manager.git
 cd harness-manager
-npm install && npm run build && npm pack
+npm ci && npm run build && npm pack
 
-# No seu projeto
+# comando `harness` disponível em qualquer projeto
+npm install -g ./ai-harness-cli-1.0.0.tgz
+
+# ou, por projeto
 pnpm add -D file:../harness-manager/ai-harness-cli-1.0.0.tgz
 ```
+
+Para atualizar, repita os passos acima. Não use `npm update -g`: ele procura o nome no registry.
+
+Se o seu `package.json` tem `"@ai-harness/cli": "latest"` (adicionado por versões antigas do `init`), remova a dependência antes do próximo install.
 .harness/
 ├── harness.config.json          ← quais IAs estão ativas e suas capacidades
 ├── project-details.json         ← específico do projeto (gerado no --init)
@@ -116,7 +124,7 @@ pnpm add -D file:../harness-manager/ai-harness-cli-1.0.0.tgz
 
 ```bash
 # 1. Bootstrapa o harness no projeto
-npx harness init
+harness init
 
 # 2. Revisa o project-details.json gerado
 

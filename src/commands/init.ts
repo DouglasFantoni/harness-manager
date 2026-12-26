@@ -5,6 +5,7 @@ import { detectProject } from '../detector/index.js'
 import { updateGitignore } from '../gitignore.js'
 import { OutputWriter } from '../safe-write.js'
 import { copyScaffold } from '../scaffold-copy.js'
+import { warnThirdPartyHarnessDep } from '../package-check.js'
 import { linkIgnoreEntries, linkSkills, printLinkResults } from '../skills-link.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -65,7 +66,6 @@ export async function runInit(args: string[]): Promise<void> {
     await writeFile(detailsPath, JSON.stringify(details, null, 2), 'utf-8')
     console.log(`   ✅ ${link('.harness/project-details.json', detailsPath)} gerado\n`)
 
-    await patchPackageJson()
     await patchGitignore(ignoreEntries)
 
     console.log('─────────────────────────────────────────')
@@ -85,10 +85,12 @@ export async function runInit(args: string[]): Promise<void> {
     console.log('─────────────────────────────────────────\n')
   } else {
     console.log('ℹ️  project-details.json já existe — mantido sem alterações\n')
-    await patchPackageJson()
     await patchGitignore(ignoreEntries)
     console.log('✅ Pronto. Rode: harness sync\n')
   }
+
+  console.log('💡 Atalho opcional no package.json: "harness:sync": "harness sync"\n')
+  await warnThirdPartyHarnessDep(getRoot())
 
   // 5. Dica de performance
   console.log('⚡ Dicas de performance: https://github.com/DouglasFantoni/harness-manager/blob/main/PERFORMANCE.md\n')
@@ -124,48 +126,6 @@ async function runSkillsLink(): Promise<string[]> {
 }
 
 // ─── Patches ─────────────────────────────────────────────────────────────────
-
-async function patchPackageJson(): Promise<void> {
-  const pkgPath = resolve(getRoot(), 'package.json')
-
-  let pkg: Record<string, unknown>
-  try {
-    pkg = JSON.parse(await readFile(pkgPath, 'utf-8'))
-  } catch {
-    console.warn('⚠️  package.json não encontrado — pulando patch')
-    return
-  }
-
-  const scripts = (pkg.scripts ?? {}) as Record<string, string>
-  const devDeps = (pkg.devDependencies ?? {}) as Record<string, string>
-
-  let changed = false
-
-  if (!('@ai-harness/cli' in devDeps) && !('@ai-harness/sync' in devDeps)) {
-    devDeps['@ai-harness/cli'] = 'latest'
-    pkg.devDependencies = devDeps
-    changed = true
-  }
-
-  if (!scripts['harness:sync']) {
-    scripts['harness:sync'] = 'harness sync'
-    pkg.scripts = scripts
-    changed = true
-  }
-
-  if (!scripts['harness:init']) {
-    scripts['harness:init'] = 'harness init'
-    pkg.scripts = scripts
-    changed = true
-  }
-
-  if (changed) {
-    await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf-8')
-    console.log(`   ✅ ${link('package.json', pkgPath)} atualizado`)
-  } else {
-    console.log(`   ✅ ${link('package.json', pkgPath)} já configurado`)
-  }
-}
 
 async function patchGitignore(entries: string[]): Promise<void> {
   const path = resolve(getRoot(), '.gitignore')
