@@ -33,6 +33,7 @@ export async function runInit(args: string[]): Promise<void> {
     console.log('   Use --force para atualizar os arquivos do scaffold (com backup).')
     console.log('   core/, memory/, evolution/, specs/ e a configuração são preservados.')
     console.log('   Para apenas regenerar adapters: harness sync\n')
+    await warnThirdPartyHarnessDep(getRoot())
     return
   }
 

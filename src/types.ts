@@ -5,7 +5,7 @@ export interface ToolConfig {
   slash_commands: boolean
   rules_format?: 'mdc'
   rules_folder?: string
-  /** Cursor: subtree (relative to project root) wiped and rewritten with mirrored Agent Skills.
+  /** Cursor: subtree (relative to project root) with mirrored Agent Skills.
    * @deprecated Use top-level `skills.targets` instead. Kept for backward compatibility. */
   agent_skills_mirror_root?: string
   /** Copilot: compact skills/hooks mirror (default `.github/harness`).

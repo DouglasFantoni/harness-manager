@@ -162,7 +162,7 @@ export class CursorAdapter {
     const glossary = await glossaryPointer(getRoot())
 
     const skillsNote = this.options.skipSkillsMirror
-      ? 'Skills nativas em `.cursor/skills/` (symlink → `.harness/skills/`).'
+      ? 'Skills em `.cursor/skills/<nome>/` (link para `.harness/skills/`; cópia no Windows).'
       : `Cópias para Agent Skills do Cursor (layout nativo, geradas): \`${this.agentSkillsMirrorRootRel()}/\` — não edite à mão (caminho em \`harness.config.json\` → \`tools.cursor.agent_skills_mirror_root\`).`
 
     return this.buildMdc({
