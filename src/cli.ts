@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { assertKnownFlags } from './cli-args.js'
 import { runEvolution } from './commands/evolution.js'
 import { runFeedback } from './commands/feedback.js'
 import { runInit } from './commands/init.js'
@@ -75,7 +76,8 @@ function parseFlag(args: string[], flag: string): string | undefined {
 }
 
 async function main() {
-  if (!command || command === '--help' || command === '-h') {
+  // --help em qualquer posição nunca executa o comando
+  if (!command || [command, ...args].some(a => a === '--help' || a === '-h')) {
     console.log(USAGE)
     process.exit(0)
   }
@@ -116,6 +118,7 @@ async function main() {
   }
 
   if (command === 'sync') {
+    assertKnownFlags(args, ['--dry-run', '--force-context', '--watch'], ['--only'])
     const flags = {
       dryRun: args.includes('--dry-run'),
       forceContext: args.includes('--force-context'),

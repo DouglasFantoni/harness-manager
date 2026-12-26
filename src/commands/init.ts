@@ -1,6 +1,7 @@
 import { writeFile, readFile, access } from 'fs/promises'
 import { resolve, dirname, relative } from 'path'
 import { fileURLToPath } from 'url'
+import { assertKnownFlags } from '../cli-args.js'
 import { detectProject } from '../detector/index.js'
 import { updateGitignore } from '../gitignore.js'
 import { OutputWriter } from '../safe-write.js'
@@ -20,6 +21,7 @@ function getRoot() { return process.cwd() }
 function harnessDir() { return resolve(getRoot(), '.harness') }
 
 export async function runInit(args: string[]): Promise<void> {
+  assertKnownFlags(args, ['--force'])
   const force = args.includes('--force')
 
   console.log('🪢  AI Harness — init\n')
