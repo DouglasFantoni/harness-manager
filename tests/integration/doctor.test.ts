@@ -1,8 +1,9 @@
-import { cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, writeFile } from 'fs/promises'
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { linkDir } from '../helpers/link-dir.js'
 import { formatDoctorReport, runDoctor } from '../../src/commands/doctor.js'
 import { diagnose } from '../../src/doctor/index.js'
 import { runSync } from '../../src/sync.js'
@@ -250,7 +251,8 @@ describe('doctor: arquivos gerados', () => {
   it('arquivo e skill da pessoa com o mesmo nome são avisos', async () => {
     await rm(at('.harness/.state'), { recursive: true })
     await put('.cursor/rules/cmd-review.mdc', 'minha regra')
-    await rm(at('.claude/skills/spec-reader'))
+    // link no Linux/macOS, cópia (pasta) no Windows
+    await rm(at('.claude/skills/spec-reader'), { recursive: true })
     await put('.claude/skills/spec-reader/SKILL.md', 'minha')
     expect((await find('file-conflict'))?.paths).toHaveLength(1)
     const skill = await find('skill-conflict')
@@ -288,7 +290,7 @@ describe('doctor: arquivos gerados', () => {
     const outside = await mkdtemp(join(tmpdir(), 'harness-outside-'))
     try {
       await rm(at('.github'), { recursive: true, force: true })
-      await symlink(outside, at('.github'), 'dir')
+      await linkDir(outside, at('.github'))
       const blocked = await find('sync-blocked')
       expect(blocked?.severity).toBe('error')
       expect(blocked?.paths).toEqual(['.github/skills: o caminho leva para fora do projeto'])
@@ -323,9 +325,9 @@ describe('doctor: instalações antigas', () => {
 
   it('link da pasta inteira é só informação; link quebrado é aviso', async () => {
     await mkdir(at('.claude'))
-    await symlink('../.harness/skills', at('.claude/skills'), 'dir')
+    await linkDir('../.harness/skills', at('.claude/skills'))
     await mkdir(at('.github/skills'), { recursive: true })
-    await symlink('../../nada', at('.github/skills/outra'), 'dir')
+    await linkDir('../../nada', at('.github/skills/outra'))
     expect(await find('legacy-folder-link')).toMatchObject({ severity: 'info', paths: ['.claude/skills'] })
     expect(await find('broken-link')).toMatchObject({ severity: 'warning', paths: ['.github/skills/outra'] })
   })
@@ -333,7 +335,7 @@ describe('doctor: instalações antigas', () => {
   it('mirror que cairia dentro da fonte por link antigo é erro', async () => {
     await configure(c => { delete c.skills })
     await mkdir(at('.cursor'))
-    await symlink('../.harness/skills', at('.cursor/skills'), 'dir')
+    await linkDir('../.harness/skills', at('.cursor/skills'))
     expect((await find('sync-blocked'))?.paths?.[0]).toContain('.harness/')
   })
 

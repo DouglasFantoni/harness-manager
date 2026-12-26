@@ -1,11 +1,13 @@
 import {
-  lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, symlink, writeFile,
+  lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, writeFile,
 } from 'fs/promises'
 import { tmpdir } from 'os'
-import { dirname, join } from 'path'
+import { dirname, join, relative } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { linkDir } from '../helpers/link-dir.js'
 import { runInit } from '../../src/commands/init.js'
 import { linkSkills, type LinkStrategy } from '../../src/skills-link.js'
+import { toPosix } from '../../src/safe-write.js'
 import { runSync } from '../../src/sync.js'
 
 let root: string
@@ -33,7 +35,7 @@ describe.each<LinkStrategy>(['symlink', 'copy'])('linkSkills (%s)', strategy => 
   const link = (dryRun = false) =>
     linkSkills({ projectRoot: root, source: 'src', targets: ['dst'], dryRun, strategy })
   const actions = async () =>
-    Object.fromEntries((await link()).map(r => [r.target.slice(root.length + 1), r.action]))
+    Object.fromEntries((await link()).map(r => [toPosix(relative(root, r.target)), r.action]))
 
   it('preserva a skill da pessoa e é idempotente', async () => {
     await put('dst/minha/SKILL.md', 'minha\n')
@@ -52,18 +54,20 @@ describe.each<LinkStrategy>(['symlink', 'copy'])('linkSkills (%s)', strategy => 
   })
 
   it('mantém o link antigo de pasta inteira', async () => {
-    await symlink('src', at('dst'), 'dir')
+    await linkDir('src', at('dst'))
+    const before = await readlink(at('dst')) // junction guarda o caminho absoluto
     expect(await actions()).toEqual({ dst: 'unchanged' })
-    expect(await readlink(at('dst'))).toBe('src')
+    expect(await readlink(at('dst'))).toBe(before)
   })
 
   it('não toca em link de terceiro nem em link quebrado', async () => {
     for (const to of ['outro', 'nao-existe']) {
       await mkdir(at('outro'), { recursive: true })
       await rm(at('dst'), { force: true })
-      await symlink(to, at('dst'), 'dir')
+      await linkDir(to, at('dst'))
+      const before = await readlink(at('dst'))
       expect(await actions()).toEqual({ dst: 'conflict' })
-      expect(await readlink(at('dst'))).toBe(to)
+      expect(await readlink(at('dst'))).toBe(before)
     }
   })
 
@@ -87,7 +91,7 @@ describe.each<LinkStrategy>(['symlink', 'copy'])('linkSkills (%s)', strategy => 
   it('não cria nada fora do projeto através de uma pasta que é link', async () => {
     const outside = await mkdtemp(join(tmpdir(), 'harness-out-'))
     try {
-      await symlink(outside, at('.tool'), 'dir')
+      await linkDir(outside, at('.tool'))
       const results = await linkSkills({
         projectRoot: root, source: 'src', targets: ['.tool/skills', '../fora'], dryRun: false, strategy,
       })

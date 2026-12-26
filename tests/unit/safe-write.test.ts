@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { linkDir } from '../helpers/link-dir.js'
 import { BLOCK_END, BLOCK_START, OutputWriter } from '../../src/safe-write.js'
 
 let root: string
@@ -93,9 +94,9 @@ describe('writeFile', () => {
 
   it('recusa link para fora da raiz e para dentro de .harness', async () => {
     const outside = await mkdtemp(join(tmpdir(), 'harness-out-'))
-    await symlink(outside, at('out'), 'dir')
+    await linkDir(outside, at('out'))
     await mkdir(at('.harness/skills'), { recursive: true })
-    await symlink(at('.harness/skills'), at('inner'), 'dir')
+    await linkDir(at('.harness/skills'), at('inner'))
     expect((await write('out/a.txt', 'x')).status).toBe('conflict')
     expect((await write('inner/a.txt', 'x')).status).toBe('conflict')
     expect(await readdir(outside)).toEqual([])
