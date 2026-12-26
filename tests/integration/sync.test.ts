@@ -163,11 +163,15 @@ describe('runSync', () => {
       expect(await fileExists(resolve(TMP, '.cursor/rules/harness-main.mdc'))).toBe(false)
     })
 
-    it('não lança erro para tool desconhecida em --only', async () => {
+    it('falha sem gravar para tool desconhecida ou desabilitada em --only', async () => {
       const { runSync } = await import('../../src/sync.js')
       await expect(
-        runSync({ dryRun: false, forceContext: false, only: 'nonexistent-tool' })
-      ).resolves.toBeUndefined()
+        runSync({ dryRun: false, forceContext: false, only: 'claude' })
+      ).rejects.toThrow('desconhecido')
+      await expect(
+        runSync({ dryRun: false, forceContext: false, only: 'copilot' })
+      ).rejects.toThrow('habilite')
+      expect(await fileExists(resolve(TMP, '.harness/core/context.md'))).toBe(false)
     })
   })
 

@@ -14,7 +14,7 @@ import { resetWarnings } from './resolver.js'
 import { OutputWriter, WriteResult, WriteStatus } from './safe-write.js'
 import { generateSkillMinFiles } from './skill-minifier.js'
 import { linkIgnoreEntries, linkSkills, printLinkResults } from './skills-link.js'
-import type { SyncFlags } from './types.js'
+import type { HarnessConfig, SyncFlags } from './types.js'
 
 const ADAPTERS = {
   'claude-code': ClaudeCodeAdapter,
@@ -49,6 +49,17 @@ function printResultsSummary(results: WriteResult[], dryRun: boolean): void {
   }
 }
 
+/** --only errado falha antes de gravar: sair com 0 esconderia o erro no CI. */
+function assertValidOnly(only: string, config: HarnessConfig): void {
+  const valid = Object.keys(ADAPTERS)
+  if (!valid.includes(only)) {
+    throw new Error(`--only "${only}" desconhecido (válidos: ${valid.join(', ')})`)
+  }
+  if (!config.tools[only]?.enabled) {
+    throw new Error(`--only "${only}": habilite em harness.config.json → tools.${only}.enabled`)
+  }
+}
+
 export async function runSync(flags: SyncFlags): Promise<void> {
   console.log('🔄 harness sync\n')
   resetWarnings()
@@ -58,6 +69,7 @@ export async function runSync(flags: SyncFlags): Promise<void> {
   }
 
   const { config, project } = await loadConfig()
+  if (flags.only !== undefined) assertValidOnly(flags.only, config)
 
   await warnThirdPartyHarnessDep(process.cwd())
 
