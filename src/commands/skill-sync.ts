@@ -10,6 +10,7 @@ import {
     resolveSkillChangelogUrl,
     resolveSkillUrl,
 } from '../registry-remote.js'
+import { extractMeta, extractVersion, injectLocalMeta, sameIgnoringSyncDate } from '../remote-meta.js'
 
 function harnessDir() { return resolve(process.cwd(), '.harness') }
 function skillsDir() { return resolve(harnessDir(), 'skills') }
@@ -169,6 +170,13 @@ async function syncSkill(name: string, dryRun: boolean): Promise<SyncResult> {
     return { skill: name, status: 'up-to-date', fromVersion: meta.version }
   }
 
+  if (!remoteVersion) {
+    const current = injectCustomBlock(local, extractCustomBlock(local))
+    if (sameIgnoringSyncDate(mergeSkill(local, remote, meta), current)) {
+      return { skill: name, status: 'up-to-date', fromVersion: meta.version ?? 'sem versão' }
+    }
+  }
+
   if (!dryRun) {
     const warning = formatSemverWarning(name, meta.version, remoteVersion, semver)
     if (warning) {
@@ -193,11 +201,18 @@ async function checkUpdates(target?: string): Promise<void> {
   console.log('🔍 Verificando atualizações...\n')
 
   let hasUpdates = false
+  let failures = 0
 
   for (const name of dirs) {
     const skillPath = resolve(skillsDir(), name, 'SKILL.md')
     const local = await readFile(skillPath, 'utf-8').catch(() => null)
-    if (!local) continue
+    if (!local) {
+      if (target) {
+        console.log(`   ❌ ${name}: SKILL.md não encontrado`)
+        failures++
+      }
+      continue
+    }
 
     const meta = extractMeta(local)
     if (!meta.source) continue
@@ -209,9 +224,9 @@ async function checkUpdates(target?: string): Promise<void> {
     try {
       const registryConfig = await loadRegistryConfig()
       const remote = await fetchRegistryText(meta.source, {
-      config: registryConfig,
-      scope: scopeOf(meta),
-    })
+        config: registryConfig,
+        scope: scopeOf(meta),
+      })
       const remoteVersion = extractVersion(remote)
       const semver = compareSemver(meta.version, remoteVersion)
 
@@ -222,16 +237,15 @@ async function checkUpdates(target?: string): Promise<void> {
       } else {
         console.log(`   ✅ ${name}: atualizado (${meta.version ?? '?'})`)
       }
-    } catch {
-      console.log(`   ❌ ${name}: falha ao buscar source`)
+    } catch (err) {
+      console.log(`   ❌ ${name}: falha ao buscar source — ${(err as Error).message}`)
+      failures++
     }
   }
 
-  if (hasUpdates) {
-    console.log('\n   Para atualizar: harness skill-sync')
-  } else {
-    console.log('\n   Todas as skills estão atualizadas.')
-  }
+  if (hasUpdates) console.log('\n   Para atualizar: harness skill-sync')
+  if (failures) reportFailures(failures)
+  else if (!hasUpdates) console.log('\n   Todas as skills estão atualizadas.')
 }
 
 // ─── Merge ───────────────────────────────────────────────────────────────────
@@ -293,75 +307,6 @@ function injectCustomBlock(content: string, custom: string): string {
   return content.trimEnd() + section
 }
 
-// ─── Meta ────────────────────────────────────────────────────────────────────
-
-function extractMeta(content: string): SkillMeta {
-  const metaMatch = content.match(/```yaml\n([\s\S]*?)```/)
-  if (!metaMatch) return {}
-
-  const meta: SkillMeta = {}
-  const lines = metaMatch[1].split('\n')
-
-  for (const line of lines) {
-    const [key, ...rest] = line.split(':')
-    const value = rest.join(':').trim().replace(/['"]/g, '')
-
-    if (key?.trim() === 'source')        meta.source        = value
-    if (key?.trim() === 'version')       meta.version       = value
-    if (key?.trim() === 'synced_at')     meta.synced_at     = value
-    if (key?.trim() === 'registry_ref')  meta.registry_ref  = value
-    if (key?.trim() === 'sync')          meta.sync          = value !== 'false'
-  }
-
-  return meta
-}
-
-function extractVersion(content: string): string | null {
-  const match = content.match(/version:\s*["']?([^\s"'\n]+)["']?/)
-  return match?.[1] ?? null
-}
-
-/**
- * Injeta ou atualiza campos locais do Meta no conteúdo do SKILL.md.
- * Campos locais (source, sync, synced_at) são sempre do projeto local.
- * Campos remotos (version, domain, weight, etc.) vêm do remote.
- */
-function injectLocalMeta(content: string, localMeta: SkillMeta): string {
-  const metaMatch = content.match(/(```yaml\n)([\s\S]*?)(```)/)
-  if (!metaMatch) return content
-
-  const yamlBlock = metaMatch[2]
-  const lines = yamlBlock.split('\n').filter(l => l.trim())
-
-  // Remove campos locais que possam estar no remote (não devem sobrescrever)
-  const filtered = lines.filter(l => {
-    const key = l.split(':')[0]?.trim()
-    return !['source', 'sync', 'synced_at', 'registry_ref'].includes(key)
-  })
-
-  // Atualiza version se fornecida
-  const withVersion = filtered.map(l => {
-    if (l.trim().startsWith('version:') && localMeta.version) {
-      return `version: "${localMeta.version}"`
-    }
-    return l
-  })
-
-  // Adiciona campos locais no final do bloco
-  const localFields: string[] = []
-  if (localMeta.source)       localFields.push(`source: "${localMeta.source}"`)
-  if (localMeta.registry_ref) localFields.push(`registry_ref: "${localMeta.registry_ref}"`)
-  if (localMeta.synced_at)    localFields.push(`synced_at: "${localMeta.synced_at}"`)
-  localFields.push(`sync: ${localMeta.sync ?? true}`)
-
-  const newYaml = [...withVersion, ...localFields].join('\n')
-
-  return content.replace(
-    /(```yaml\n)([\s\S]*?)(```)/,
-    `\`\`\`yaml\n${newYaml}\n\`\`\``
-  )
-}
-
 // ─── Output ───────────────────────────────────────────────────────────────────
 
 function printSyncResults(results: SyncResult[], dryRun: boolean): void {
@@ -391,9 +336,18 @@ function printSyncResults(results: SyncResult[], dryRun: boolean): void {
 
   if (updated > 0 && !dryRun) {
     console.log(`\n✨ ${updated} skill(s) atualizada(s). Rode "harness sync" para regenerar os adapters.`)
-  } else if (updated === 0) {
+  }
+
+  const failures = results.filter(r => r.status === 'error').length
+  if (failures) reportFailures(failures)
+  else if (updated === 0) {
     console.log('\n   Todas as skills estão atualizadas.')
   }
+}
+
+function reportFailures(failures: number): void {
+  console.log(`\n⚠️  ${failures} não puderam ser verificadas.`)
+  process.exitCode = 1
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -417,7 +371,7 @@ async function logChangelogIfPresent(
   if (!changelogUrl) return
   try {
     const body = await fetchRegistryText(changelogUrl, {
-      config: config,
+      config,
       scope: scopeOf(meta),
     })
     const preview = body.trim().split('\n').slice(0, 12).join('\n')
