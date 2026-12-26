@@ -133,3 +133,27 @@ describe('contexto gerado a partir do scaffold', () => {
     expect((await readdir(at('.claude/commands/harness'))).sort()).toContain('update.md')
   })
 })
+
+describe('placeholders', () => {
+  it('não sobram placeholders do projeto em nenhum arquivo gerado', async () => {
+    await configure(c => { c.tools.copilot.enabled = true; delete c.skills })
+    const details = JSON.parse(await read('.harness/project-details.json'))
+    details.commands = { lint: '', test: '', typecheck: '', build: '', dev: '', custom: {} }
+    await put('.harness/project-details.json', JSON.stringify(details))
+    await put('.harness/hooks/pre-task.md', '# Pre\n{{commands.lint}} ${{ secrets.X }}\n')
+    await sync()
+    const generated = ['CLAUDE.md', '.github', '.cursor', '.claude', '.harness/commands/generated']
+    let all = ''
+    for (const entry of generated) {
+      if ((await stat(at(entry))).isFile()) all += await read(entry)
+      else {
+        for (const e of await readdir(at(entry), { recursive: true, withFileTypes: true })) {
+          if (e.isFile()) all += await readFile(join(e.parentPath, e.name), 'utf-8')
+        }
+      }
+    }
+    expect(all).not.toMatch(/\{\{\s*(commands|project)\./)
+    expect(all).toContain('lint (não configurado)')
+    expect(all).toContain('${{ secrets.X }}')
+  })
+})

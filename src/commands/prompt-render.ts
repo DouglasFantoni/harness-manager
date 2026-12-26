@@ -33,7 +33,8 @@ async function buildPromptContext(project: ProjectDetails): Promise<Record<strin
   ctx['project.description'] = project.project.description || '(não preenchido)'
   ctx['project.type'] = project.project.type
 
-  ctx['commands.sync'] = project.scripts?.['harness:sync'] ?? 'harness sync'
+  ctx['commands.sync'] =
+    project.commands.sync || project.scripts?.['harness:sync'] || 'harness sync'
   ctx['commands.typecheck'] = project.commands.typecheck || 'typecheck (não configurado)'
   ctx['commands.lint'] = project.commands.lint || 'lint (não configurado)'
   ctx['commands.test'] = project.commands.test || 'test (não configurado)'

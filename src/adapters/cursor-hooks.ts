@@ -1,8 +1,9 @@
 import { readFile } from 'fs/promises'
 import matter from 'gray-matter'
 import { resolve } from 'path'
+import { resolvePlaceholders } from '../resolver.js'
 import { OutputWriter, withWriter } from '../safe-write.js'
-import type { HookMeta } from '../types.js'
+import type { HookMeta, ProjectDetails } from '../types.js'
 
 /** Harness hook name → Cursor hook events (prompt-based bridge). */
 export const HARNESS_HOOK_CURSOR_MAP: Record<
@@ -142,6 +143,7 @@ export async function generateCursorHooks(opts: {
   harnessHooks: HookMeta[]
   dryRun: boolean
   writer?: OutputWriter
+  project?: ProjectDetails
 }): Promise<string[]> {
   const harnessRoot = resolve(opts.projectRoot, '.harness')
   const hooksJsonPath = resolve(opts.projectRoot, '.cursor/hooks.json')
@@ -151,7 +153,10 @@ export async function generateCursorHooks(opts: {
   const bodies = new Map<string, string>()
   for (const hook of opts.harnessHooks) {
     const body = await readHarnessHookBody(harnessRoot, hook)
-    if (body) bodies.set(hook.name, body)
+    if (!body) continue
+    bodies.set(hook.name, opts.project
+      ? resolvePlaceholders(body, opts.project, { missing: 'label' })
+      : body)
   }
 
   const harnessHooks = buildHarnessHooksFromRegistry(opts.harnessHooks, bodies)

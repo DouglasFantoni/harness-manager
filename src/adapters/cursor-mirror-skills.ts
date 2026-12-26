@@ -2,7 +2,9 @@ import { readdir, readFile, stat } from 'fs/promises'
 import matter from 'gray-matter'
 import { relative, resolve } from 'path'
 import { DEFAULT_AGENT_SKILLS_MIRROR_ROOT } from '../config.js'
+import { resolvePlaceholders } from '../resolver.js'
 import { OutputWriter, withWriter } from '../safe-write.js'
+import type { ProjectDetails } from '../types.js'
 import { mirrorRootProblem } from './mirror-guard.js'
 
 function yamlQuotedScalar(s: string): string {
@@ -53,6 +55,7 @@ export async function mirrorHarnessAgentSkills(opts: {
   mirrorRootRel: string
   dryRun: boolean
   writer?: OutputWriter
+  project?: ProjectDetails
 }): Promise<string[]> {
   const { projectRoot, dryRun, mirrorRootRel } = opts
   const harness = resolve(projectRoot, '.harness')
@@ -75,7 +78,10 @@ export async function mirrorHarnessAgentSkills(opts: {
 
     const record = async (dest: string, content: string | Buffer) => {
       outFiles.push(dest)
-      await out.writeFile(dest, content, { isLegacy })
+      const text = typeof content === 'string' && opts.project
+        ? resolvePlaceholders(content, opts.project, { missing: 'label' })
+        : content
+      await out.writeFile(dest, text, { isLegacy })
     }
 
     // Domain skills: .harness/skills/<domain>/SKILL.md (skip _template)

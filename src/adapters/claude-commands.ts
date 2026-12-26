@@ -60,7 +60,7 @@ export async function generateClaudeCommands(opts: {
     commands.push({ slash: `/harness:${name}`, description, source: `.harness/commands/${cmd.file}` })
 
     if (!opts.enabled) continue
-    const body = resolvePlaceholders(content.trim(), opts.project)
+    const body = resolvePlaceholders(content.trim(), opts.project, { missing: 'label' })
     const file = resolve(dir, `${name}.md`)
     await opts.writer.writeFile(file, matter.stringify(`\n${body}\n\nArgumentos recebidos: $ARGUMENTS\n`, { description }))
     files.push(file)

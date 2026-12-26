@@ -38,6 +38,7 @@ export class CopilotAdapter {
       hooks: this.registry.hooks,
       dryRun,
       writer,
+      project: this.project,
     })
 
     const sections: string[] = []
@@ -50,7 +51,7 @@ export class CopilotAdapter {
     sections.push(await this.buildCommandsSummary())
 
     const content = sections.filter(Boolean).join('\n\n---\n\n')
-    const resolved = resolvePlaceholders(content, this.project)
+    const resolved = resolvePlaceholders(content, this.project, { missing: 'label' })
 
     const outputPath = resolve(root, this.toolConfig.context_file!)
 

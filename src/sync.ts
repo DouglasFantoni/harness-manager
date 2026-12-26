@@ -11,7 +11,7 @@ import { legacyIgnoreWarnings, updateGitignore } from './gitignore.js'
 import { generateIndexFiles } from './index-generator.js'
 import { loadRegistry } from './registry.js'
 import { warnThirdPartyHarnessDep } from './package-check.js'
-import { resetWarnings } from './resolver.js'
+import { missingPlaceholders, resetWarnings } from './resolver.js'
 import { OutputWriter, WriteResult, WriteStatus } from './safe-write.js'
 import { countTokens, generateSkillMinFiles } from './skill-minifier.js'
 import { linkIgnoreEntries, linkSkills, printLinkResults } from './skills-link.js'
@@ -218,6 +218,11 @@ export async function runSync(flags: SyncFlags): Promise<void> {
     console.log('⚠️  O .gitignore antigo esconde do git conteúdo seu. Remova as linhas:')
     hidden.forEach(line => console.log(`   ${line}`))
     console.log()
+  }
+
+  const missing = missingPlaceholders()
+  if (missing.length) {
+    console.log(`⚠️  Preencha em project-details.json: ${missing.join(', ')}\n`)
   }
 
   printResultsSummary(writer.results, flags.dryRun)

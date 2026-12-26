@@ -177,6 +177,7 @@ function detectCommands(pkg: Record<string, unknown> | null): ProjectDetails['co
     typecheck: find('typecheck', 'type-check', 'tsc'),
     build: find('build'),
     dev: find('dev', 'start:dev', 'start'),
+    sync: 'harness:sync' in scripts ? `${pm} harness:sync` : 'harness sync',
     custom: {},
   }
 }

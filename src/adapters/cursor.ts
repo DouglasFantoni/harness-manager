@@ -53,6 +53,7 @@ export class CursorAdapter {
         mirrorRootRel,
         dryRun,
         writer: out,
+        project: this.project,
       })
       files.push(...mirrorFiles)
     }
@@ -62,6 +63,7 @@ export class CursorAdapter {
       harnessHooks: this.registry.hooks,
       dryRun,
       writer: out,
+      project: this.project,
     })
     files.push(...hookFiles)
 
@@ -73,7 +75,8 @@ export class CursorAdapter {
     // 1. Regra principal — alwaysApply: true, sem globs
     const mainContent = await this.buildMainRule()
     const mainPath = resolve(rulesDir, 'harness-main.mdc')
-    await out.writeFile(mainPath, mainContent, { isLegacy: isLegacyMdc })
+    const resolvedMain = resolvePlaceholders(mainContent, this.project, { missing: 'label' })
+    await out.writeFile(mainPath, resolvedMain, { isLegacy: isLegacyMdc })
     files.push(mainPath)
 
     // 2. Uma .mdc por command suportado
@@ -87,7 +90,7 @@ export class CursorAdapter {
       if (!raw) continue
 
       const { data, content } = matter(raw)
-      const resolved = resolvePlaceholders(content, this.project)
+      const resolved = resolvePlaceholders(content, this.project, { missing: 'label' })
 
       const mdc = this.buildMdc({
         description: data.description ?? cmd.description,
@@ -119,7 +122,11 @@ export class CursorAdapter {
         description: mapping.description,
         alwaysApply: false,
         globs: [mapping.glob],
-        content: `# Skill auto-carregada: ${mapping.skill}\n\n${content.trim()}`,
+        content: resolvePlaceholders(
+          `# Skill auto-carregada: ${mapping.skill}\n\n${content.trim()}`,
+          this.project,
+          { missing: 'label' },
+        ),
       })
 
       const skillSlug = mapping.skill.replace(/[^a-z0-9-]/g, '-')

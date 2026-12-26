@@ -1,9 +1,10 @@
 import { readdir, readFile } from 'fs/promises'
 import matter from 'gray-matter'
 import { resolve } from 'path'
+import { resolvePlaceholders } from '../resolver.js'
 import { OutputWriter, withWriter } from '../safe-write.js'
 import { minify } from '../skill-minifier.js'
-import type { HookMeta, SkillMeta } from '../types.js'
+import type { HookMeta, ProjectDetails, SkillMeta } from '../types.js'
 import { mirrorRootProblem } from './mirror-guard.js'
 
 export const DEFAULT_COPILOT_MIRROR_ROOT = '.github/harness'
@@ -20,6 +21,7 @@ export async function mirrorHarnessForCopilot(opts: {
   hooks: HookMeta[]
   dryRun: boolean
   writer?: OutputWriter
+  project?: ProjectDetails
 }): Promise<string[]> {
   const { projectRoot, dryRun, mirrorRootRel } = opts
   const harness = resolve(projectRoot, '.harness')
@@ -39,7 +41,10 @@ export async function mirrorHarnessForCopilot(opts: {
 
     const record = async (dest: string, content: string) => {
       outFiles.push(dest)
-      await out.writeFile(dest, content, { isLegacy })
+      const text = opts.project
+        ? resolvePlaceholders(content, opts.project, { missing: 'label' })
+        : content
+      await out.writeFile(dest, text, { isLegacy })
     }
 
     // Skills: one flat file per domain (minified)

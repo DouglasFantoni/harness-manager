@@ -53,7 +53,7 @@ export class ClaudeCodeAdapter {
     sections.push(await this.buildSkillsLazyIndex())
 
     const content = sections.filter(Boolean).join('\n\n---\n\n')
-    const resolved = resolvePlaceholders(content, this.project)
+    const resolved = resolvePlaceholders(content, this.project, { missing: 'label' })
 
     const outputPath = resolve(getRoot(), this.toolConfig.context_file!)
     const generatedPath = resolve(harnessRoot(), 'commands/generated/claude-code/CLAUDE.md')

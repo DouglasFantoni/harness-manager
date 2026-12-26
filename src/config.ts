@@ -31,7 +31,15 @@ export async function loadConfig(): Promise<{ config: HarnessConfig; project: Pr
 
   validate(config, project)
 
-  return { config, project }
+  return { config, project: withCommandDefaults(project) }
+}
+
+/** Preenche em memória o que projetos antigos não têm no project-details.json. */
+export function withCommandDefaults(project: ProjectDetails): ProjectDetails {
+  return {
+    ...project,
+    commands: { ...project.commands, sync: project.commands.sync || 'harness sync' },
+  }
 }
 
 function validateRelativePath(raw: string, field: string): void {

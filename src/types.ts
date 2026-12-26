@@ -139,6 +139,8 @@ export interface ProjectDetails {
     typecheck: string
     build: string
     dev: string
+    /** Como rodar o sync neste projeto (padrão: `harness sync`). */
+    sync?: string
     custom: Record<string, string>
   }
   // Scripts do package.json do projeto (injetado pelo prompt command)
