@@ -1,5 +1,5 @@
-import { readFile, writeFile } from 'fs/promises'
 import { resolve } from 'path'
+import { OutputWriter, withWriter } from './safe-write.js'
 import type { SkillMeta, CommandMeta, HookMeta } from './types.js'
 
 function harnessRoot() { return resolve(process.cwd(), '.harness') }
@@ -13,25 +13,21 @@ export async function generateIndexFiles(
   commands: CommandMeta[],
   hooks: HookMeta[],
   dryRun = false,
+  writer?: OutputWriter,
 ): Promise<string[]> {
-  const generated: string[] = []
-
-  const writes = await Promise.all([
-    generateSkillsIndex(skills, dryRun),
-    generateCommandsIndex(commands, dryRun),
-    generateHooksIndex(hooks, dryRun),
-  ])
-
-  for (const path of writes) {
-    if (path) generated.push(path)
-  }
-
-  return generated
+  return withWriter(process.cwd(), dryRun, writer, async out => {
+    const writes = [
+      await generateSkillsIndex(skills, out),
+      await generateCommandsIndex(commands, out),
+      await generateHooksIndex(hooks, out),
+    ]
+    return writes.filter((p): p is string => p !== null)
+  })
 }
 
 // ─── Skills _index.md ─────────────────────────────────────────────────────────
 
-async function generateSkillsIndex(skills: SkillMeta[], dryRun: boolean): Promise<string | null> {
+async function generateSkillsIndex(skills: SkillMeta[], out: OutputWriter): Promise<string | null> {
   const rows = skills.map(s => {
     const exposes = s.exposes_command.length ? s.exposes_command.join(', ') : '—'
     const required = s.required_by.length ? s.required_by.join(', ') : '—'
@@ -62,12 +58,12 @@ A IA deve:
 4. Garantir que a soma dos pesos não ultrapasse **40% do \`context_tokens_est\`** da tool ativa
 `
 
-  return writeIfChanged(resolve(harnessRoot(), 'skills/_index.md'), content, dryRun)
+  return writeIfChanged(resolve(harnessRoot(), 'skills/_index.md'), content, out)
 }
 
 // ─── Commands _index.md ───────────────────────────────────────────────────────
 
-async function generateCommandsIndex(commands: CommandMeta[], dryRun: boolean): Promise<string | null> {
+async function generateCommandsIndex(commands: CommandMeta[], out: OutputWriter): Promise<string | null> {
   const rows = commands.map(cmd => {
     const cursor  = cmd.supported_by.includes('cursor')      ? '✅' : '❌'
     const claude  = cmd.supported_by.includes('claude-code') ? '✅' : '❌'
@@ -90,12 +86,12 @@ Apenas commands com ✅ para a tool ativa são gerados no adapter correspondente
 Commands com ❌ são ignorados silenciosamente para aquela tool.
 `
 
-  return writeIfChanged(resolve(harnessRoot(), 'commands/_index.md'), content, dryRun)
+  return writeIfChanged(resolve(harnessRoot(), 'commands/_index.md'), content, out)
 }
 
 // ─── Hooks _index.md ──────────────────────────────────────────────────────────
 
-async function generateHooksIndex(hooks: HookMeta[], dryRun: boolean): Promise<string | null> {
+async function generateHooksIndex(hooks: HookMeta[], out: OutputWriter): Promise<string | null> {
   const rows = hooks.map(h => {
     const blocks = h.blocks ? '✅ Sim' : '❌ Não'
     return `| \`${h.name}\` | ${h.triggers} | ${blocks} | ~${h.weight} |`
@@ -128,17 +124,16 @@ on-command → on-skill-load → pre-task → EXECUÇÃO → post-task
 \`\`\`
 `
 
-  return writeIfChanged(resolve(harnessRoot(), 'hooks/_index.md'), content, dryRun)
+  return writeIfChanged(resolve(harnessRoot(), 'hooks/_index.md'), content, out)
 }
 
 // ─── Utilitário ───────────────────────────────────────────────────────────────
 
-async function writeIfChanged(path: string, content: string, dryRun: boolean): Promise<string | null> {
-  try {
-    const existing = await readFile(path, 'utf-8')
-    if (existing === content) return null
-  } catch {}
-
-  if (!dryRun) await writeFile(path, content, 'utf-8')
-  return path
+async function writeIfChanged(path: string, content: string, out: OutputWriter): Promise<string | null> {
+  const { status } = await out.writeFile(path, content, {
+    isLegacy: existing =>
+      existing.includes('Gerado automaticamente pelo') ||
+      /^# (Skills|Commands|Hooks) Registry/.test(existing),
+  })
+  return status === 'created' || status === 'updated' ? path : null
 }

@@ -390,3 +390,19 @@ export class OutputWriter {
     return null
   }
 }
+
+/** Usa o escritor recebido ou abre um só para esta chamada (e salva no fim). */
+export async function withWriter<T>(
+  projectRoot: string,
+  dryRun: boolean,
+  writer: OutputWriter | undefined,
+  fn: (out: OutputWriter) => Promise<T>,
+): Promise<T> {
+  if (writer) return fn(writer)
+  const own = await OutputWriter.open(projectRoot, { dryRun })
+  try {
+    return await fn(own)
+  } finally {
+    await own.save()
+  }
+}

@@ -1,9 +1,10 @@
-import { mkdir, readFile, writeFile } from 'fs/promises'
+import { readFile } from 'fs/promises'
 import matter from 'gray-matter'
 import { resolve } from 'path'
 import { DEFAULT_COPILOT_MIRROR_ROOT } from '../config.js'
 import { loadAllRules } from '../harness-utils.js'
 import { resolvePlaceholders } from '../resolver.js'
+import { OutputWriter, withWriter } from '../safe-write.js'
 import type { AdapterResult, ProjectDetails, Registry, ToolConfig } from '../types.js'
 import {
     buildCopilotHooksIndex,
@@ -21,7 +22,7 @@ export class CopilotAdapter {
     private registry: Registry,
   ) {}
 
-  async generate(dryRun = false): Promise<AdapterResult> {
+  async generate(dryRun = false, writer?: OutputWriter): Promise<AdapterResult> {
     const root = getRoot()
     const mirrorRootRel = this.copilotMirrorRootRel()
 
@@ -47,12 +48,19 @@ export class CopilotAdapter {
 
     const outputPath = resolve(root, this.toolConfig.context_file!)
 
-    if (!dryRun) {
-      await mkdir(resolve(outputPath, '..'), { recursive: true })
-      await writeFile(outputPath, resolved, 'utf-8')
-    }
-
-    return { files: [...mirrorFiles, outputPath] }
+    return withWriter(root, dryRun, writer, async out => {
+      const first = out.results.length
+      await out.writeBlock(outputPath, resolved, {
+        isLegacy: existing =>
+          existing.startsWith('# GitHub Copilot Instructions — ') &&
+          existing.includes('> Gerado pelo harness sync. Não edite manualmente.'),
+      })
+      return {
+        files: [...mirrorFiles, outputPath],
+        results: out.results.slice(first),
+        alwaysOn: [outputPath],
+      }
+    })
   }
 
   private copilotMirrorRootRel(): string {

@@ -6,9 +6,11 @@ import { autoRegister } from './auto-register.js'
 import { loadConfig } from './config.js'
 import { printContextBudgetWarnings } from './context-budget.js'
 import { generateContext } from './context-gen.js'
+import { legacyIgnoreWarnings, updateGitignore } from './gitignore.js'
 import { generateIndexFiles } from './index-generator.js'
 import { loadRegistry } from './registry.js'
 import { resetWarnings } from './resolver.js'
+import { OutputWriter, WriteResult, WriteStatus } from './safe-write.js'
 import { generateSkillMinFiles } from './skill-minifier.js'
 import { linkSkills } from './skills-link.js'
 import type { SyncFlags } from './types.js'
@@ -21,6 +23,31 @@ const ADAPTERS = {
 
 type ToolName = keyof typeof ADAPTERS
 
+const DRY_RUN_LABELS: Record<WriteStatus, string> = {
+  created: '[criar] ',
+  updated: '[atualizar] ',
+  removed: '[remover] ',
+  conflict: '[conflito] ',
+  unchanged: '',
+}
+
+function printResultsSummary(results: WriteResult[], dryRun: boolean): void {
+  const rel = (p: string) => relative(process.cwd(), p)
+  const conflicts = results.filter(r => r.status === 'conflict')
+  const backups = results.filter(r => r.backup)
+  if (conflicts.length) {
+    console.log('⚠️  Não alterados:')
+    conflicts.forEach(r => console.log(`   ${rel(r.path)}: ${r.reason}`))
+    console.log()
+  }
+  if (backups.length) {
+    console.log(dryRun ? '💾 Ganhariam cópia de segurança:' : '💾 Cópias de segurança:')
+    backups.forEach(r =>
+      console.log(dryRun ? `   ${rel(r.path)}` : `   ${rel(r.path)} → ${rel(r.backup!)}`))
+    console.log()
+  }
+}
+
 export async function runSync(flags: SyncFlags): Promise<void> {
   console.log('🔄 harness sync\n')
   resetWarnings()
@@ -31,9 +58,12 @@ export async function runSync(flags: SyncFlags): Promise<void> {
 
   const { config, project } = await loadConfig()
 
-  if (!flags.dryRun) {
-    const updated = await generateContext(project, flags.forceContext)
-    if (updated) console.log('📄 core/context.md atualizado\n')
+  const writer = await OutputWriter.open(process.cwd(), { dryRun: flags.dryRun })
+  try {
+
+  const contextUpdated = await generateContext(project, flags.forceContext, writer)
+  if (contextUpdated) {
+    console.log(`📄 core/context.md ${flags.dryRun ? 'seria atualizado' : 'atualizado'}\n`)
   }
 
   // Gera SKILL.min.md e reporta métricas de tokens
@@ -105,16 +135,17 @@ export async function runSync(flags: SyncFlags): Promise<void> {
   }
 
   // Gera _index.md legíveis para a IA a partir dos JSONs
-  if (!flags.dryRun) {
-    const indexFiles = await generateIndexFiles(
-      registry.skills,
-      registry.commands,
-      registry.hooks,
-    )
-    if (indexFiles.length > 0) {
-      indexFiles.forEach(f => console.log(`📋 ${relative(process.cwd(), f)} atualizado`))
-      console.log()
-    }
+  const indexFiles = await generateIndexFiles(
+    registry.skills,
+    registry.commands,
+    registry.hooks,
+    flags.dryRun,
+    writer,
+  )
+  if (indexFiles.length > 0) {
+    const verb = flags.dryRun ? 'seria atualizado' : 'atualizado'
+    indexFiles.forEach(f => console.log(`📋 ${relative(process.cwd(), f)} ${verb}`))
+    console.log()
   }
 
   const toolEntries = Object.entries(config.tools).filter(([name, tool]) => {
@@ -129,6 +160,8 @@ export async function runSync(flags: SyncFlags): Promise<void> {
   // legacy mirrorHarnessAgentSkills step (skills are already linked above).
   const skillsLinkActive = !!config.skills
 
+  const ruleFiles: string[] = []
+
   for (const [toolName, toolConfig] of toolEntries) {
     const AdapterClass = ADAPTERS[toolName as ToolName]
 
@@ -141,12 +174,17 @@ export async function runSync(flags: SyncFlags): Promise<void> {
       ? new CursorAdapter(toolConfig, project, registry, { skipSkillsMirror: skillsLinkActive })
       : new AdapterClass(toolConfig, project, registry)
 
-    const result = await adapter.generate(flags.dryRun)
+    const result = await adapter.generate(flags.dryRun, writer)
+    ruleFiles.push(...result.files.filter(f => f.endsWith('.mdc')))
 
     const icon = flags.dryRun ? '🔍' : '✅'
     console.log(`${icon} ${toolName}:`)
     // B10 — usa path.relative() ao invés de string replace com separador hardcoded
-    result.files.forEach(f => console.log(`   → ${relative(process.cwd(), f)}`))
+    const status = new Map((result.results ?? []).map(r => [r.path, r.status]))
+    result.files.forEach(f => {
+      const label = flags.dryRun ? DRY_RUN_LABELS[status.get(f) ?? 'unchanged'] : ''
+      console.log(`   → ${label}${relative(process.cwd(), f)}`)
+    })
     console.log()
   }
 
@@ -156,8 +194,26 @@ export async function runSync(flags: SyncFlags): Promise<void> {
     }
   }
 
+  await updateGitignore(
+    process.cwd(),
+    ruleFiles.map(f => relative(process.cwd(), f)),
+    { create: false, dryRun: flags.dryRun },
+  )
+  const hidden = await legacyIgnoreWarnings(process.cwd(), writer)
+  if (hidden.length) {
+    console.log('⚠️  O .gitignore antigo esconde do git conteúdo seu. Remova as linhas:')
+    hidden.forEach(line => console.log(`   ${line}`))
+    console.log()
+  }
+
+  printResultsSummary(writer.results, flags.dryRun)
+
   if (!flags.dryRun) {
     await printContextBudgetWarnings(config)
+  }
+
+  } finally {
+    await writer.save()
   }
 
   console.log('\n✨ harness sync concluído')

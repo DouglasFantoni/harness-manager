@@ -2,6 +2,7 @@ import { cp, writeFile, readFile, access } from 'fs/promises'
 import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { detectProject } from '../detector/index.js'
+import { updateGitignore } from '../gitignore.js'
 import { linkSkills } from '../skills-link.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -165,39 +166,10 @@ async function patchPackageJson(): Promise<void> {
 }
 
 async function patchGitignore(): Promise<void> {
-  const gitignorePath = resolve(getRoot(), '.gitignore')
-
-  const block = `
-# AI Harness — gerado pelo sync
-.harness/skills/**/SKILL.min.md
-.harness/skills/_index.md
-.harness/commands/_index.md
-.harness/hooks/_index.md
-CLAUDE.md
-.cursor/rules/
-.harness/adapters/
-.harness/evolution/proposed/*
-!.harness/evolution/proposed/.gitkeep
-# AI Harness — skills links (gerados pelo harness init/sync)
-.claude/skills
-.cursor/skills
-.github/skills
-`
-
-  let current = ''
-  try {
-    current = await readFile(gitignorePath, 'utf-8')
-  } catch {
-    // arquivo não existe — vai criar
-  }
-
-  if (current.includes('AI Harness')) {
-    console.log(`   ✅ ${link('.gitignore', gitignorePath)} já configurado`)
-    return
-  }
-
-  await writeFile(gitignorePath, current + block, 'utf-8')
-  console.log(`   ✅ ${link('.gitignore', gitignorePath)} atualizado`)
+  const path = resolve(getRoot(), '.gitignore')
+  const status = await updateGitignore(getRoot(), [], { create: true, dryRun: false })
+  const label = status === 'unchanged' || status === 'skipped' ? 'já configurado' : 'atualizado'
+  console.log(`   ✅ ${link('.gitignore', path)} ${label}`)
 }
 
 async function fileExists(path: string): Promise<boolean> {

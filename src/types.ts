@@ -1,3 +1,5 @@
+import type { WriteResult } from './safe-write.js'
+
 export interface ToolConfig {
   enabled: boolean
   slash_commands: boolean
@@ -208,4 +210,7 @@ export interface SyncFlags {
 
 export interface AdapterResult {
   files: string[]
+  results?: WriteResult[]
+  /** Arquivos gerados que a ferramenta lê em toda sessão. */
+  alwaysOn?: string[]
 }

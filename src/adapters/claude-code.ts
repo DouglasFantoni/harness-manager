@@ -1,12 +1,18 @@
-import { readFile, writeFile, mkdir } from 'fs/promises'
+import { readFile } from 'fs/promises'
 import { resolve } from 'path'
 import matter from 'gray-matter'
 import { resolvePlaceholders } from '../resolver.js'
 import { loadAllRules } from '../harness-utils.js'
+import { OutputWriter, withWriter } from '../safe-write.js'
 import type { ToolConfig, ProjectDetails, Registry, AdapterResult } from '../types.js'
 
 function getRoot() { return process.cwd() }
 function harnessRoot() { return resolve(getRoot(), '.harness') }
+
+function isLegacyContextFile(existing: string): boolean {
+  return existing.startsWith('# CLAUDE.md — ') &&
+    existing.includes('> Gerado pelo harness sync. Não edite manualmente.')
+}
 
 export class ClaudeCodeAdapter {
   constructor(
@@ -15,7 +21,7 @@ export class ClaudeCodeAdapter {
     private registry: Registry,
   ) {}
 
-  async generate(dryRun = false): Promise<AdapterResult> {
+  async generate(dryRun = false, writer?: OutputWriter): Promise<AdapterResult> {
     const sections: string[] = []
 
     sections.push(this.buildHeader())
@@ -37,20 +43,26 @@ export class ClaudeCodeAdapter {
     const outputPath = resolve(getRoot(), this.toolConfig.context_file!)
     const generatedPath = resolve(harnessRoot(), 'commands/generated/claude-code/CLAUDE.md')
 
-    if (!dryRun) {
-      await mkdir(resolve(generatedPath, '..'), { recursive: true })
-      await writeFile(outputPath, resolved, 'utf-8')
-      await writeFile(generatedPath, resolved, 'utf-8')
-    }
+    return withWriter(getRoot(), dryRun, writer, async out => {
+      const first = out.results.length
+      // a cópia gerada anterior identifica um CLAUDE.md no formato antigo
+      const legacyCopy = await readFile(generatedPath, 'utf-8').catch(() => undefined)
+      await out.writeBlock(outputPath, resolved, { isLegacy: isLegacyContextFile, legacyCopy })
+      await out.writeFile(generatedPath, resolved, { isLegacy: isLegacyContextFile })
 
-    return { files: [outputPath, generatedPath] }
+      return {
+        files: [outputPath, generatedPath],
+        results: out.results.slice(first),
+        alwaysOn: [outputPath],
+      }
+    })
   }
 
   private buildHeader(): string {
-    return `# CLAUDE.md — ${this.project.project.name}
+    return `# AI Harness — ${this.project.project.name}
 
 > Gerado pelo harness sync. Não edite manualmente.
-> Para atualizar: \`pnpm harness:sync\`
+> Para atualizar: \`harness sync\`
 > Fonte: \`.harness/\`
 
 ## Harness

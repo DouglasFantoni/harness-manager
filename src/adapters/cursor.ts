@@ -1,13 +1,19 @@
-import { mkdir, readFile, writeFile } from 'fs/promises'
+import { readFile } from 'fs/promises'
 import matter from 'gray-matter'
-import { resolve } from 'path'
+import { basename, resolve } from 'path'
 import { DEFAULT_AGENT_SKILLS_MIRROR_ROOT } from '../config.js'
 import { loadAllRules } from '../harness-utils.js'
 import { resolvePlaceholders } from '../resolver.js'
+import { OutputWriter, withWriter } from '../safe-write.js'
 import type { AdapterResult, ProjectDetails, Registry, ToolConfig } from '../types.js'
 import { generateCursorHooks } from './cursor-hooks.js'
 import { mirrorHarnessAgentSkills } from './cursor-mirror-skills.js'
 import { generateMcpRecommended } from './mcp-recommended.js'
+
+const LEGACY_MDC =
+  /^---\r?\ndescription: .*\r?\nalwaysApply: (true|false)\r?\nglobs: .*\r?\n---\r?\n\r?\n# (Command: \/|Skill auto-carregada: |Harness — )/
+
+const isLegacyMdc = (existing: string) => LEGACY_MDC.test(existing)
 
 function getRoot() { return process.cwd() }
 function harnessRoot() { return resolve(getRoot(), '.harness') }
@@ -29,7 +35,12 @@ export class CursorAdapter {
     private options: CursorAdapterOptions = {},
   ) {}
 
-  async generate(dryRun = false): Promise<AdapterResult> {
+  async generate(dryRun = false, writer?: OutputWriter): Promise<AdapterResult> {
+    return withWriter(getRoot(), dryRun, writer, out => this.generateWith(out, dryRun))
+  }
+
+  private async generateWith(out: OutputWriter, dryRun: boolean): Promise<AdapterResult> {
+    const first = out.results.length
     const files: string[] = []
     const root = getRoot()
     const rulesDir = resolve(root, this.toolConfig.rules_folder!)
@@ -49,22 +60,19 @@ export class CursorAdapter {
       projectRoot: root,
       harnessHooks: this.registry.hooks,
       dryRun,
+      writer: out,
     })
     files.push(...hookFiles)
 
     if (this.toolConfig.supports_mcp) {
-      const mcp = await generateMcpRecommended({ projectRoot: root, dryRun })
+      const mcp = await generateMcpRecommended({ projectRoot: root, dryRun, writer: out })
       files.push(mcp.jsonPath, mcp.docPath)
-    }
-
-    if (!dryRun) {
-      await mkdir(rulesDir, { recursive: true })
     }
 
     // 1. Regra principal — alwaysApply: true, sem globs
     const mainContent = await this.buildMainRule()
     const mainPath = resolve(rulesDir, 'harness-main.mdc')
-    if (!dryRun) await writeFile(mainPath, mainContent, 'utf-8')
+    await out.writeFile(mainPath, mainContent, { isLegacy: isLegacyMdc })
     files.push(mainPath)
 
     // 2. Uma .mdc por command suportado
@@ -89,7 +97,7 @@ export class CursorAdapter {
 
       const cmdSlug = cmd.name.replace('/', '')
       const cmdPath = resolve(rulesDir, `cmd-${cmdSlug}.mdc`)
-      if (!dryRun) await writeFile(cmdPath, mdc, 'utf-8')
+      await out.writeFile(cmdPath, mdc, { isLegacy: isLegacyMdc })
       files.push(cmdPath)
     }
 
@@ -117,11 +125,19 @@ export class CursorAdapter {
       const globSlug = mapping.glob
         .replace(/\*\*/g, '').replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '')
       const skillPath2 = resolve(rulesDir, `skill-${skillSlug}-${globSlug}.mdc`)
-      if (!dryRun) await writeFile(skillPath2, mdc, 'utf-8')
+      await out.writeFile(skillPath2, mdc, { isLegacy: isLegacyMdc })
       files.push(skillPath2)
     }
 
-    return { files }
+    // .mdc gerados de commands/skills que deixaram de existir
+    const keep = new Set(files)
+    for (const owned of out.ownedUnder(rulesDir)) {
+      if (/^(cmd|skill)-.*\.mdc$/.test(basename(owned)) && !keep.has(owned)) {
+        await out.removeOwned(owned, rulesDir)
+      }
+    }
+
+    return { files, results: out.results.slice(first), alwaysOn: [mainPath] }
   }
 
   /** Normalized relative path; matches `tools.cursor.agent_skills_mirror_root` in harness.config.json. */
@@ -170,6 +186,8 @@ description: ${opts.description}
 alwaysApply: ${opts.alwaysApply}
 globs: ${globsStr}
 ---
+
+<!-- gerado por harness sync; edite .harness/ -->
 
 ${opts.content.trim()}`
   }
