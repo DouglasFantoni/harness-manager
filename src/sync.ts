@@ -12,7 +12,7 @@ import { loadRegistry } from './registry.js'
 import { resetWarnings } from './resolver.js'
 import { OutputWriter, WriteResult, WriteStatus } from './safe-write.js'
 import { generateSkillMinFiles } from './skill-minifier.js'
-import { linkSkills } from './skills-link.js'
+import { linkIgnoreEntries, linkSkills, printLinkResults } from './skills-link.js'
 import type { SyncFlags } from './types.js'
 
 const ADAPTERS = {
@@ -78,28 +78,18 @@ export async function runSync(flags: SyncFlags): Promise<void> {
     }
   }
 
-  // Skills link — symlink (Linux/Mac/WSL) ou copy (Windows nativo)
+  // Skills: link por skill (Linux/Mac/WSL) ou cópia (Windows nativo)
+  let ignoreEntries: string[] = []
   if (config.skills) {
     const linkResults = await linkSkills({
       projectRoot: process.cwd(),
       source: config.skills.source,
       targets: config.skills.targets,
       dryRun: flags.dryRun,
+      writer,
     })
-
-    const icon = flags.dryRun ? '🔍' : '🔗'
-    const strategyLabel = linkResults[0]?.strategy ?? 'symlink'
-    console.log(`${icon} skills (${strategyLabel}):`)
-    for (const r of linkResults) {
-      const targetRel = relative(process.cwd(), r.target)
-      if (flags.dryRun) {
-        console.log(`   → ${targetRel} (dry-run)`)
-      } else {
-        const actionLabel = r.action === 'replaced' ? 'atualizado' : 'criado'
-        console.log(`   → ${targetRel} [${actionLabel}]`)
-      }
-    }
-    console.log()
+    printLinkResults(process.cwd(), linkResults, flags.dryRun)
+    ignoreEntries = linkIgnoreEntries(process.cwd(), linkResults)
   }
 
   const registry = await loadRegistry()
@@ -196,7 +186,7 @@ export async function runSync(flags: SyncFlags): Promise<void> {
 
   await updateGitignore(
     process.cwd(),
-    ruleFiles.map(f => relative(process.cwd(), f)),
+    [...ignoreEntries, ...ruleFiles.map(f => relative(process.cwd(), f))],
     { create: false, dryRun: flags.dryRun },
   )
   const hidden = await legacyIgnoreWarnings(process.cwd(), writer)

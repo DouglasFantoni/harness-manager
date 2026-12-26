@@ -3,7 +3,7 @@ import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { detectProject } from '../detector/index.js'
 import { updateGitignore } from '../gitignore.js'
-import { linkSkills } from '../skills-link.js'
+import { linkIgnoreEntries, linkSkills, printLinkResults } from '../skills-link.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const SCAFFOLD = resolve(__dirname, '../../scaffold')
@@ -45,7 +45,7 @@ export async function runInit(args: string[]): Promise<void> {
   console.log('   ✅ Estrutura base criada\n')
 
   // 3. Cria symlinks (ou cópias no Windows) para as ferramentas de AI
-  await runSkillsLink()
+  const ignoreEntries = await runSkillsLink()
 
   // 4. Detecta o projeto e gera project-details.json
   const detailsPath = resolve(harnessDir(), 'project-details.json')
@@ -59,7 +59,7 @@ export async function runInit(args: string[]): Promise<void> {
     console.log(`   ✅ ${link('.harness/project-details.json', detailsPath)} gerado\n`)
 
     await patchPackageJson()
-    await patchGitignore()
+    await patchGitignore(ignoreEntries)
 
     console.log('─────────────────────────────────────────')
     console.log(`⚠️  REVISE ${link('.harness/project-details.json', detailsPath)} antes de continuar:\n`)
@@ -79,7 +79,7 @@ export async function runInit(args: string[]): Promise<void> {
   } else {
     console.log('ℹ️  project-details.json já existe — mantido sem alterações\n')
     await patchPackageJson()
-    await patchGitignore()
+    await patchGitignore(ignoreEntries)
     console.log('✅ Pronto. Rode: harness sync\n')
   }
 
@@ -89,17 +89,18 @@ export async function runInit(args: string[]): Promise<void> {
 
 // ─── Skills Link ─────────────────────────────────────────────────────────────
 
-async function runSkillsLink(): Promise<void> {
+async function runSkillsLink(): Promise<string[]> {
   // Read skills config from the scaffold that was just copied
   const configPath = resolve(harnessDir(), 'harness.config.json')
   let skillsSource = '.harness/skills'
   let skillsTargets = ['.claude/skills', '.cursor/skills', '.github/skills']
 
   try {
-    const raw = await readFile(configPath, 'utf-8')
-    const config = JSON.parse(raw)
-    if (config.skills?.source) skillsSource = config.skills.source
-    if (Array.isArray(config.skills?.targets)) skillsTargets = config.skills.targets
+    const config = JSON.parse(await readFile(configPath, 'utf-8'))
+    // config própria sem a chave `skills`: o projeto não quer links
+    if (!config.skills) return []
+    if (config.skills.source) skillsSource = config.skills.source
+    if (Array.isArray(config.skills.targets)) skillsTargets = config.skills.targets
   } catch {
     // use defaults if config not readable yet
   }
@@ -111,14 +112,8 @@ async function runSkillsLink(): Promise<void> {
     dryRun: false,
   })
 
-  const strategyLabel = results[0]?.strategy ?? 'symlink'
-  console.log(`🔗 Skills vinculadas (${strategyLabel}):`)
-  for (const r of results) {
-    const targetRel = r.target.replace(getRoot() + '/', '')
-    const actionLabel = r.action === 'replaced' ? 'atualizado' : 'criado'
-    console.log(`   → ${targetRel} [${actionLabel}]`)
-  }
-  console.log()
+  printLinkResults(getRoot(), results, false)
+  return linkIgnoreEntries(getRoot(), results)
 }
 
 // ─── Patches ─────────────────────────────────────────────────────────────────
@@ -165,9 +160,9 @@ async function patchPackageJson(): Promise<void> {
   }
 }
 
-async function patchGitignore(): Promise<void> {
+async function patchGitignore(entries: string[]): Promise<void> {
   const path = resolve(getRoot(), '.gitignore')
-  const status = await updateGitignore(getRoot(), [], { create: true, dryRun: false })
+  const status = await updateGitignore(getRoot(), entries, { create: true, dryRun: false })
   const label = status === 'unchanged' || status === 'skipped' ? 'já configurado' : 'atualizado'
   console.log(`   ✅ ${link('.gitignore', path)} ${label}`)
 }

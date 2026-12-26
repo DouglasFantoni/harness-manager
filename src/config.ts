@@ -1,6 +1,7 @@
 import { readFile } from 'fs/promises'
 import { resolve } from 'path'
 import { validateEvolutionConfig } from './evolution/config.js'
+import { assertTargetsOutsideSource } from './skills-link.js'
 import type { HarnessConfig, ProjectDetails, RegistryConfig } from './types.js'
 
 /** Default when `tools.cursor.agent_skills_mirror_root` is omitted (older configs). */
@@ -96,6 +97,7 @@ function validateSkillsConfig(config: HarnessConfig): void {
     }
     validateRelativePath(target, `skills.targets[${i}]`)
   }
+  assertTargetsOutsideSource(process.cwd(), skills.source, skills.targets)
 }
 
 function validate(config: HarnessConfig, project: ProjectDetails): void {
