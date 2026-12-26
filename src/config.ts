@@ -43,11 +43,12 @@ export function withCommandDefaults(project: ProjectDetails): ProjectDetails {
 }
 
 function validateRelativePath(raw: string, field: string): void {
-  const s = raw.trim().replace(/\/+$/, '')
+  // "\" também separa no Windows: "..\\.." e "C:\\x" não podem passar
+  const s = raw.trim().replace(/\\/g, '/').replace(/\/+$/, '')
   if (!s) {
     throw new Error(`harness.config.json: ${field} não pode ser vazio`)
   }
-  if (s.startsWith('/')) {
+  if (s.startsWith('/') || /^[A-Za-z]:/.test(s)) {
     throw new Error(`harness.config.json: ${field} deve ser relativo à raiz do projeto (sem / inicial)`)
   }
   if (s.split('/').includes('..')) {

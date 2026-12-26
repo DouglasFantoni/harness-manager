@@ -124,7 +124,17 @@ describe('doctor: pacote de terceiro', () => {
       devDependencies: { '@ai-harness/cli': 'file:../harness.tgz' },
     }))
     await put('node_modules/@ai-harness/cli/package.json', '{"version":"1.0.0"}')
-    expect((await diagnose()).findings.filter(f => f.id.startsWith('third-party'))).toEqual([])
+    const thirdParty = async () => (await diagnose()).findings.filter(f => f.id.startsWith('third-party'))
+    expect(await thirdParty()).toEqual([])
+
+    await put('package.json', JSON.stringify({
+      scripts: { ctx: 'npx harness sync' },
+      devDependencies: { 'kit-harness': 'file:../kit-harness-1.0.0.tgz' },
+    }))
+    // o nome novo não encobre o pacote de terceiro que ficou em node_modules
+    expect((await thirdParty()).map(f => f.id)).toEqual(['third-party-installed'])
+    await rm(at('node_modules'), { recursive: true })
+    expect(await thirdParty()).toEqual([])
   })
 
   it('não imprime credencial da URL da dependência', async () => {
@@ -248,13 +258,44 @@ describe('doctor: arquivos gerados', () => {
     expect(skill?.paths?.[0]).toContain('.claude/skills/spec-reader')
   })
 
-  it('gerado sem registro (clone novo) não é confundido com arquivo da pessoa', async () => {
+  it('clone novo: defasado sem registro não é conflito nem formato antigo, e o sync resolve', async () => {
     await rm(at('.harness/.state'), { recursive: true })
     await put('.harness/commands/shared/review.md', (await read('.harness/commands/shared/review.md')) + '\nnovo\n')
-    expect((await find('unrecorded-generated'))?.paths).toEqual([
+    const { findings } = await diagnose()
+    const ids = findings.map(f => f.id)
+    expect(findings.find(f => f.id === 'unrecorded-generated')?.paths).toEqual([
       '.claude/commands/harness/review.md', '.cursor/rules/cmd-review.mdc',
     ])
-    expect(await find('file-conflict')).toBeUndefined()
+    expect(ids).not.toContain('file-conflict')
+    expect(ids).not.toContain('legacy-format')
+
+    await sync()
+    expect((await diagnose()).findings.filter(f => f.severity !== 'info')).toEqual([])
+  })
+
+  it('clone novo: gerado de um command removido é sobra', async () => {
+    await rm(at('.harness/.state'), { recursive: true })
+    await editJson('.harness/commands/index.json', v => {
+      v.commands = v.commands.filter((c: any) => c.name !== '/review')
+    })
+    await put('.claude/commands/harness/meu.md', 'meu comando')
+    expect((await find('legacy-leftover'))?.paths).toEqual([
+      '.claude/commands/harness/review.md', '.cursor/rules/cmd-review.mdc',
+    ])
+  })
+
+  it('pasta de ferramenta que leva para fora do projeto é erro', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'harness-outside-'))
+    try {
+      await rm(at('.github'), { recursive: true, force: true })
+      await symlink(outside, at('.github'), 'dir')
+      const blocked = await find('sync-blocked')
+      expect(blocked?.severity).toBe('error')
+      expect(blocked?.paths).toEqual(['.github/skills: o caminho leva para fora do projeto'])
+      expect(await find('skill-conflict')).toBeUndefined()
+    } finally {
+      await rm(outside, { recursive: true, force: true })
+    }
   })
 
   it('ferramenta desligada deixa órfãos', async () => {

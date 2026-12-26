@@ -1,6 +1,8 @@
 import { describe, expect, it, afterEach, beforeEach, vi } from 'vitest'
 import {
+  assertSafeLocalName,
   compareSemver,
+  localInstallName,
   parsePackageRef,
   resolveRulePackUrl,
   resolveSkillUrl,
@@ -156,5 +158,43 @@ describe('token preso ao destino', () => {
     calls.length = 0
     location = 'http://cdn.example.org/x'
     await expect(fetchRegistryText('https://raw.githubusercontent.com/x', { config })).rejects.toThrow('recusado')
+  })
+
+  it('desiste de um servidor que não responde', async () => {
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) =>
+      new Promise((_ok, fail) => {
+        init.signal!.addEventListener('abort', () => fail(init.signal!.reason))
+      }))
+    await expect(
+      fetchRegistryText('https://terceiro.example.org/x.md', { config, timeoutMs: 20 }),
+    ).rejects.toThrow(/Sem resposta/)
+  })
+})
+
+describe('nome local de skill e rule pack', () => {
+  it('aceita nomes simples, com escopo e vindos de URL', () => {
+    expect(localInstallName(parsePackageRef('nestjs'))).toBe('nestjs')
+    expect(localInstallName(parsePackageRef('@myorg/payroll'))).toBe('myorg-payroll')
+    expect(localInstallName(parsePackageRef('https://example.com/x/my_skill.v2/SKILL.md'))).toBe('my_skill.v2')
+  })
+
+  it.each([
+    '../../fora',
+    '@myorg/../../../fora',
+    '@../x',
+    'a/b',
+    'a\\b',
+    'C:evil',
+    '..',
+    '.oculto',
+    'ponto-no-fim.',
+  ])('recusa "%s" antes de montar um caminho', input => {
+    expect(() => localInstallName(parsePackageRef(input))).toThrow(/Nome inválido/)
+  })
+
+  it('valida o alvo de skill-sync e rule-sync', () => {
+    expect(() => assertSafeLocalName('../core/rules')).toThrow(/Nome inválido/)
+    expect(assertSafeLocalName('harness-orchestrator')).toBe('harness-orchestrator')
+    expect(assertSafeLocalName('_self-update')).toBe('_self-update')
   })
 })

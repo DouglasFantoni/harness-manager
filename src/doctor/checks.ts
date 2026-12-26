@@ -1,7 +1,7 @@
 import { access, lstat, readdir, readFile, stat } from 'fs/promises'
 import { basename, dirname, relative, resolve } from 'path'
-import { CLAUDE_COMMANDS_DIR } from '../adapters/claude-commands.js'
-import { isGeneratedMdc } from '../adapters/cursor.js'
+import { CLAUDE_COMMANDS_DIR, isGeneratedCommand } from '../adapters/claude-commands.js'
+import { isGeneratedMdc, isOldMdc } from '../adapters/cursor.js'
 import { mirrorRootProblem } from '../adapters/mirror-guard.js'
 import { DEFAULT_AGENT_SKILLS_MIRROR_ROOT, DEFAULT_COPILOT_MIRROR_ROOT } from '../config.js'
 import { knowledgeStatus } from '../content-status.js'
@@ -9,19 +9,20 @@ import { analyzeContextBudget } from '../context-budget.js'
 import {
   findInstalledThirdParty,
   findThirdPartyHarnessDep,
-  hasSafeHarnessDep,
+  hasLocalHarness,
   runsThirdPartyHarness,
 } from '../package-check.js'
 import { loadRegistry } from '../registry.js'
 import { mergeRegistryDefaults } from '../registry-remote.js'
 import { extractMeta } from '../remote-meta.js'
 import { EDITED_KEPT, isInside, NOT_OURS, resolveReal, STATE_DIR, toPosix } from '../safe-write.js'
+import { DEFAULT_SKILL_FOLDERS } from '../project-skills.js'
 import { generateSkillMinFiles } from '../skill-minifier.js'
+import { LEADS_INTO_SOURCE, LEADS_OUTSIDE } from '../skills-link.js'
 import type { SyncReport } from '../sync.js'
 import type { HarnessConfig, ProjectDetails } from '../types.js'
 import type { Finding } from './index.js'
 
-const SKILL_FOLDERS = ['.claude/skills', '.cursor/skills', '.github/skills']
 const KNOWN_TOOLS = ['cursor', 'claude-code', 'copilot']
 
 const exists = (path: string) => access(path).then(() => true, () => false)
@@ -30,6 +31,14 @@ const list = (dir: string) => readdir(dir, { withFileTypes: true }).catch(() => 
 
 /** Uma dependência pode ser uma URL com token: nunca imprimir a credencial. */
 const redact = (text: string) => text.replace(/\/\/[^@/\s]+@/g, '//***@')
+
+/** A pasta de destino inteira foi recusada, por questão de segurança. */
+const isRefusedTarget = (reason?: string) => reason === LEADS_INTO_SOURCE || reason === LEADS_OUTSIDE
+
+/** Formato que só versões sem manifesto geravam (sem bloco delimitado nem identificação). */
+const isOldFormat = (text: string) =>
+  isOldMdc(text) ||
+  (/^# (CLAUDE\.md|GitHub Copilot Instructions) — /.test(text) && !text.includes('HARNESS:GENERATED:START'))
 
 /** Um achado se houver caminhos; nada se a lista estiver vazia. */
 function whenAny(paths: string[], finding: Omit<Finding, 'paths'>): Finding[] {
@@ -46,10 +55,10 @@ export async function checkDependencies(root: string, workspaces: string[] = [])
   for (const dir of new Set(['.', ...workspaces].map(d => relative(root, resolve(root, d))))) {
     const abs = resolve(root, dir)
     const at = (file: string) => toPosix(relative(root, resolve(abs, file)))
-    const local = (await hasSafeHarnessDep(abs)) || (await hasSafeHarnessDep(root))
+    const local = (await hasLocalHarness(abs)) || (await hasLocalHarness(root))
 
     declared.push(...(await findThirdPartyHarnessDep(abs)).map(d => `${at('package.json')}: ${redact(d)}`))
-    if (!local) installed.push(...(await findInstalledThirdParty(abs)).map(at))
+    installed.push(...(await findInstalledThirdParty(abs)).map(at))
 
     const pkg = await readFile(resolve(abs, 'package.json'), 'utf-8').then(JSON.parse).catch(() => null)
     for (const [name, command] of Object.entries(pkg?.scripts ?? {})) {
@@ -59,7 +68,7 @@ export async function checkDependencies(root: string, workspaces: string[] = [])
     }
   }
 
-  const local = await hasSafeHarnessDep(root)
+  const local = await hasLocalHarness(root)
   for (const e of await list(resolve(root, '.github/workflows'))) {
     if (!/\.ya?ml$/.test(e.name)) continue
     const text = (await read(resolve(root, '.github/workflows', e.name))) ?? ''
@@ -301,7 +310,7 @@ export async function checkLinks(
   plan: SyncReport | null,
 ): Promise<Finding[]> {
   const rel = (p: string) => toPosix(relative(root, p))
-  const targets = [...new Set([...SKILL_FOLDERS, ...(config.skills?.targets ?? [])])].map(t => resolve(root, t))
+  const targets = [...new Set([...DEFAULT_SKILL_FOLDERS, ...(config.skills?.targets ?? [])])].map(t => resolve(root, t))
   const broken: string[] = []
   const isBroken = async (path: string) =>
     (await lstat(path).catch(() => null))?.isSymbolicLink() && !(await stat(path).catch(() => null))
@@ -315,7 +324,7 @@ export async function checkLinks(
 
   const links = plan?.links ?? []
   const wholeFolder = links.filter(l => l.action === 'unchanged' && targets.includes(l.target))
-  const conflicts = links.filter(l => l.action === 'conflict' && !broken.includes(rel(l.target)))
+  const conflicts = links.filter(l => l.action === 'conflict' && !isRefusedTarget(l.reason) && !broken.includes(rel(l.target)))
 
   return [
     ...whenAny(broken, {
@@ -328,7 +337,8 @@ export async function checkLinks(
       id: 'skill-conflict',
       severity: 'warning',
       message: 'Skills do harness que não chegam à ferramenta porque já há algo seu no lugar',
-      fix: 'Renomeie uma das duas (a do harness fica em .harness/skills/) e rode: harness sync',
+      fix: 'Renomeie uma das duas (a do harness fica em .harness/skills/) e rode harness sync; ' +
+        'se é uma cópia antiga do harness (clone no Windows), basta apagá-la antes do sync',
     }),
     ...whenAny(wholeFolder.map(l => rel(l.target)), {
       id: 'legacy-folder-link',
@@ -352,18 +362,15 @@ export async function checkSyncPlan(
     r.status === 'conflict' && !linkConflicts.some(dir => isInside(dir, r.path)))
   const soft = (reason?: string) => reason === NOT_OURS || reason === EDITED_KEPT
 
-  // o manifesto não vai para o git: num clone, um gerado antigo parece arquivo da pessoa
-  const unrecorded = new Set<string>()
-  for (const { path } of conflicts.filter(r => r.reason === NOT_OURS)) {
-    const text = (await read(path)) ?? ''
-    const isCommand = isInside(resolve(root, CLAUDE_COMMANDS_DIR), path) &&
-      text.trimEnd().endsWith('Argumentos recebidos: $ARGUMENTS')
-    if (isCommand || isGeneratedMdc(text)) unrecorded.add(path)
-  }
-
   const pending = plan.results.filter(r => r.status !== 'conflict' && r.status !== 'unchanged')
   const edited = pending.filter(r => r.backup && owned.has(r.path))
-  const legacy = pending.filter(r => r.backup && !owned.has(r.path))
+  // sem registro: ou é de versão antiga, ou o manifesto (fora do git) não veio no clone
+  const legacy: string[] = []
+  const unrecorded: string[] = []
+  for (const r of pending.filter(p => p.backup && !owned.has(p.path))) {
+    const old = r.status === 'removed' || isOldFormat((await read(r.path)) ?? '')
+    ;(old ? legacy : unrecorded).push(rel(r.path))
+  }
   const staleMin = (await generateSkillMinFiles(true)).filter(r => r.changed).map(r => r.path)
   const outdated = [
     ...pending.filter(r => !r.backup).map(r => r.path),
@@ -372,19 +379,16 @@ export async function checkSyncPlan(
   ]
 
   return [
-    ...whenAny(conflicts.filter(r => !soft(r.reason)).map(r => `${rel(r.path)}: ${r.reason}`), {
+    ...whenAny([
+      ...conflicts.filter(r => !soft(r.reason)).map(r => `${rel(r.path)}: ${r.reason}`),
+      ...plan.links.filter(l => isRefusedTarget(l.reason)).map(l => `${rel(l.target)}: ${l.reason}`),
+    ], {
       id: 'sync-blocked',
       severity: 'error',
       message: 'O sync não consegue atualizar estes arquivos',
       fix: 'Resolva o motivo ao lado de cada um (marcadores, JSON ou link) e rode: harness sync',
     }),
-    ...whenAny([...unrecorded].map(rel), {
-      id: 'unrecorded-generated',
-      severity: 'warning',
-      message: 'Parecem gerados pelo harness, mas sem registro nesta máquina (comum em clone novo): o sync não os atualiza',
-      fix: 'Se não há edição sua neles, apague-os e rode: harness sync',
-    }),
-    ...whenAny(conflicts.filter(r => soft(r.reason) && !unrecorded.has(r.path)).map(r => `${rel(r.path)}: ${r.reason}`), {
+    ...whenAny(conflicts.filter(r => soft(r.reason)).map(r => `${rel(r.path)}: ${r.reason}`), {
       id: 'file-conflict',
       severity: 'warning',
       message: 'Há arquivos seus no lugar de arquivos gerados; o harness não os toca',
@@ -396,11 +400,17 @@ export async function checkSyncPlan(
       message: 'Gerados pelo harness e editados à mão: o próximo sync regrava (com cópia em .harness/.state/backups/)',
       fix: 'Leve a mudança para a fonte em .harness/ e rode: harness sync',
     }),
-    ...whenAny(legacy.map(r => rel(r.path)), {
+    ...whenAny(legacy, {
       id: 'legacy-format',
       severity: 'warning',
       message: 'Gerados por uma versão antiga, sem registro do que era seu',
       fix: 'Rode harness sync: atualiza e guarda cópia em .harness/.state/backups/',
+    }),
+    ...whenAny(unrecorded, {
+      id: 'unrecorded-generated',
+      severity: 'warning',
+      message: 'Gerados diferentes da fonte e sem registro nesta máquina (comum em clone novo: .harness/.state/ não vai ao git)',
+      fix: 'Rode harness sync: atualiza e, como podem ter edição manual, guarda cópia em .harness/.state/backups/',
     }),
     ...whenAny(outdated.map(rel), {
       id: 'outdated',
@@ -457,6 +467,13 @@ export async function checkLeftovers(
     const path = resolve(rulesDir, e.name)
     if (!e.isFile() || !e.name.endsWith('.mdc') || active.has(path) || owned.has(path)) continue
     if (isGeneratedMdc((await read(path)) ?? '')) leftovers.push(rel(path))
+  }
+
+  const commandsDir = resolve(root, CLAUDE_COMMANDS_DIR)
+  for (const e of await list(commandsDir)) {
+    const path = resolve(commandsDir, e.name)
+    if (!e.isFile() || active.has(path) || owned.has(path)) continue
+    if (isGeneratedCommand((await read(path)) ?? '')) leftovers.push(rel(path))
   }
 
   const { cursor, copilot } = config.tools

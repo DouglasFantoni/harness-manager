@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+  # sem filtro de branch: PRs empilhados (base diferente de main) também rodam
   pull_request:
-    branches: [main]
 
 jobs:
   ci:
@@ -70,3 +70,10 @@ jobs:
           grep -q '# minhas instrucoes' CLAUDE.md
           grep -qx 'minha skill' .claude/skills/mine/SKILL.md
           node $GITHUB_WORKSPACE/dist/cli.js doctor
+
+      - name: Smoke test — pacote kit-harness instala os dois binários
+        run: |
+          npm pack
+          npm install -g --prefix /tmp/kit ./kit-harness-*.tgz
+          /tmp/kit/bin/kit-harness --help > /dev/null
+          /tmp/kit/bin/harness --help > /dev/null

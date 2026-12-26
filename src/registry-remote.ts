@@ -76,10 +76,26 @@ export function parsePackageRef(input: string): PackageRef {
   return { scope: null, name: raw, raw }
 }
 
+/**
+ * Nome usado como pasta/arquivo dentro de `.harness/`: um único segmento, sem
+ * separador, `..`, `:` (drive ou stream no Windows) nem ponto nas pontas.
+ */
+export function assertSafeLocalName(name: string): string {
+  const ok =
+    /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(name) &&
+    !name.includes('..') &&
+    !name.endsWith('.')
+  if (!ok) {
+    throw new Error(
+      `Nome inválido "${name}": use apenas letras, números, ".", "_" e "-" (sem "/", "\\" ou "..").`,
+    )
+  }
+  return name
+}
+
 /** Local install directory name (avoids collisions between scopes). */
 export function localInstallName(ref: PackageRef): string {
-  if (ref.scope) return `${ref.scope}-${ref.name}`
-  return ref.name
+  return assertSafeLocalName(ref.scope ? `${ref.scope}-${ref.name}` : ref.name)
 }
 
 export function resolveSkillUrl(packageRef: string, config: RegistryConfig): string {
@@ -182,7 +198,11 @@ export function isUnderBase(url: string, base: string): boolean {
 export interface AuthOptions {
   config: RegistryConfig
   scope?: string | null
+  /** Limite para a busca inteira, redirecionamentos incluídos. */
+  timeoutMs?: number
 }
+
+const FETCH_TIMEOUT_MS = 30_000
 
 /** Cada token só vai para o seu destino, e apenas por HTTPS. */
 export function resolveAuthToken(url: string, opts: AuthOptions): string | undefined {
@@ -219,6 +239,8 @@ export function resolveAuthToken(url: string, opts: AuthOptions): string | undef
 
 export async function fetchRegistryText(url: string, opts: AuthOptions): Promise<string> {
   let current = url
+  const timeoutMs = opts.timeoutMs ?? FETCH_TIMEOUT_MS
+  const signal = AbortSignal.timeout(timeoutMs)
   if (/^http:/i.test(current)) {
     console.warn(`⚠️  ${current}: sem HTTPS — nenhum token é enviado`)
   }
@@ -231,12 +253,22 @@ export async function fetchRegistryText(url: string, opts: AuthOptions): Promise
     const token = resolveAuthToken(current, opts)
     if (token) headers.Authorization = `Bearer ${token}`
 
-    const res = await fetch(current, { headers, redirect: 'manual' })
+    // sem limite, um servidor mudo deixa o skill-sync (e o CI) parado para sempre
+    let res: Response
+    try {
+      res = await fetch(current, { headers, redirect: 'manual', signal })
+    } catch (err) {
+      if (signal.aborted) throw new Error(`Sem resposta em ${timeoutMs / 1000}s — ${current}`)
+      throw err
+    }
 
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get('location')
       if (!location) throw new Error(`HTTP ${res.status} sem Location — ${current}`)
       const next = new URL(location, current)
+      if (next.protocol !== 'https:' && next.protocol !== 'http:') {
+        throw new Error(`Redirecionamento para ${next.protocol} recusado — ${current}`)
+      }
       if (next.protocol !== 'https:' && /^https:/i.test(current)) {
         throw new Error(`Redirecionamento de HTTPS para ${next.protocol} recusado — ${current}`)
       }

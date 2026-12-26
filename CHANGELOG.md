@@ -16,6 +16,9 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - `GITHUB_TOKEN` e tokens de registry só vão para o destino certo, por HTTPS
 - `init` não adiciona mais dependência ao `package.json` (o nome no npm é de terceiro); aviso para quem já a tem
 - Projeto marcado como privado; a tag gera GitHub Release com o `.tgz`
+- `skill-add`, `rule-add`, `skill-sync` e `rule-sync` recusam nomes com `..`, `/` ou `\` (gravavam fora de `.harness/`)
+- Links por skill não são criados fora do projeto quando a pasta de destino é um link; caminhos de configuração no estilo Windows (`..\`, `C:\`) são recusados
+- Buscas remotas têm tempo limite de 30s
 
 ### Corrigido
 - `init`/`sync` preservam skills, `CLAUDE.md`, regras do Cursor e `hooks.json` existentes
@@ -23,12 +26,16 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - `sync --watch` não entra em laço e encerra com Ctrl+C
 - `--help` não executa o comando; flag desconhecida e `--only` errado falham
 - Mirrors não apagam a pasta inteira nem gravam dentro de `.harness/`
+- Clone novo (sem `.harness/.state/`): `.cursor/rules/*.mdc` e `.claude/commands/harness/*.md` versionados voltam a ser atualizados pelo `sync`, com backup
 - Skills remotas sem Meta, falhas de verificação, placeholders crus, hooks acima do orçamento
 
 ### Alterado
+- O pacote passa a se chamar `kit-harness` (antes `@ai-harness/cli`, nome que no npm pertence a terceiro). Ainda não publicado. O comando `harness` continua igual e ganha o sinônimo `kit-harness`; o `.tgz` gerado é `kit-harness-<versão>.tgz`
 - Um link por skill em vez de um link da pasta
 - Conteúdo gerado em bloco delimitado; `CLAUDE.md` e `.cursor/rules/` saem do `.gitignore` gerado
 - Comandos do Claude Code em `.claude/commands/harness/` (`/harness:*`)
+- Comandos gerados citam os arquivos do harness com o prefixo `.harness/`, usam o nome real (`/harness:review`) no título e declaram `allowed-tools` só para typecheck, lint e test do projeto; sem permissão, o resultado diz "não executado"
+- `skills/_index.md` lista também as skills que o projeto mantém em `.claude/skills`, `.cursor/skills` e `.github/skills` (só leitura; nada é movido)
 - Hooks padrão menores; o sync não altera mais `SKILL.md` nem rule packs
 
 ### Migração

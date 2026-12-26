@@ -4,6 +4,7 @@ import { basename, resolve } from 'path'
 import { DEFAULT_AGENT_SKILLS_MIRROR_ROOT } from '../config.js'
 import { glossaryPointer } from '../content-status.js'
 import { loadAllRules } from '../harness-utils.js'
+import { qualifyHarnessPaths } from '../harness-paths.js'
 import { resolvePlaceholders } from '../resolver.js'
 import { OutputWriter, withWriter } from '../safe-write.js'
 import type { AdapterResult, ProjectDetails, Registry, ToolConfig } from '../types.js'
@@ -14,12 +15,18 @@ import { generateMcpRecommended } from './mcp-recommended.js'
 const LEGACY_MDC =
   /^---\r?\ndescription: .*\r?\nalwaysApply: (true|false)\r?\nglobs: .*\r?\n---\r?\n\r?\n# (Command: \/|Skill auto-carregada: |Harness — )/
 
-const isLegacyMdc = (existing: string) => LEGACY_MDC.test(existing)
+/** .mdc de versões que ainda não punham a linha de identificação. */
+export const isOldMdc = (existing: string) => LEGACY_MDC.test(existing)
 
-const MDC_MARK = '<!-- gerado por harness sync; edite .harness/ -->'
+/** Linha que os .mdc gerados levam logo após o frontmatter. */
+const GENERATED_MDC = /^---\r?\n[\s\S]*?\r?\n---\r?\n\r?\n<!-- gerado por harness sync; edite \.harness\/ -->\r?\n/
 
-/** Regra .mdc gerada por qualquer versão do harness. */
-export const isGeneratedMdc = (text: string) => isLegacyMdc(text) || text.includes(MDC_MARK)
+/**
+ * Reconhece um .mdc do harness sem depender do manifesto, que fica fora do git:
+ * num clone novo os .mdc versionados precisam continuar sendo atualizados.
+ * Sem manifesto não dá para saber se houve edição, então a regravação faz backup.
+ */
+export const isGeneratedMdc = (existing: string) => isOldMdc(existing) || GENERATED_MDC.test(existing)
 
 function getRoot() { return process.cwd() }
 function harnessRoot() { return resolve(getRoot(), '.harness') }
@@ -82,7 +89,7 @@ export class CursorAdapter {
     const mainContent = await this.buildMainRule()
     const mainPath = resolve(rulesDir, 'harness-main.mdc')
     const resolvedMain = resolvePlaceholders(mainContent, this.project, { missing: 'label' })
-    await out.writeFile(mainPath, resolvedMain, { isLegacy: isLegacyMdc })
+    await out.writeFile(mainPath, resolvedMain, { isLegacy: isGeneratedMdc })
     files.push(mainPath)
 
     // 2. Uma .mdc por command suportado
@@ -96,7 +103,10 @@ export class CursorAdapter {
       if (!raw) continue
 
       const { data, content } = matter(raw)
-      const resolved = resolvePlaceholders(content, this.project, { missing: 'label' })
+      const resolved = await qualifyHarnessPaths(
+        resolvePlaceholders(content, this.project, { missing: 'label' }),
+        getRoot(),
+      )
 
       const mdc = this.buildMdc({
         description: data.description ?? cmd.description,
@@ -107,7 +117,7 @@ export class CursorAdapter {
 
       const cmdSlug = cmd.name.replace('/', '')
       const cmdPath = resolve(rulesDir, `cmd-${cmdSlug}.mdc`)
-      await out.writeFile(cmdPath, mdc, { isLegacy: isLegacyMdc })
+      await out.writeFile(cmdPath, mdc, { isLegacy: isGeneratedMdc })
       files.push(cmdPath)
     }
 
@@ -139,7 +149,7 @@ export class CursorAdapter {
       const globSlug = mapping.glob
         .replace(/\*\*/g, '').replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '')
       const skillPath2 = resolve(rulesDir, `skill-${skillSlug}-${globSlug}.mdc`)
-      await out.writeFile(skillPath2, mdc, { isLegacy: isLegacyMdc })
+      await out.writeFile(skillPath2, mdc, { isLegacy: isGeneratedMdc })
       files.push(skillPath2)
     }
 
@@ -202,7 +212,7 @@ alwaysApply: ${opts.alwaysApply}
 globs: ${globsStr}
 ---
 
-${MDC_MARK}
+<!-- gerado por harness sync; edite .harness/ -->
 
 ${opts.content.trim()}`
   }

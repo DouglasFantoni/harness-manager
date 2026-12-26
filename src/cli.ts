@@ -18,6 +18,7 @@ const [,, command, ...args] = process.argv
 
 const USAGE = `
   AI Harness — usage:
+  (pacote kit-harness; "kit-harness <comando>" equivale a "harness <comando>")
 
     harness init [--force]               Bootstrap harness in current project
     harness sync                         Regenerate adapters for active tools

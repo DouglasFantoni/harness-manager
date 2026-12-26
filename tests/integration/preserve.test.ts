@@ -157,3 +157,56 @@ describe('placeholders', () => {
     expect(all).toContain('${{ secrets.X }}')
   })
 })
+
+describe('clone novo: gerados versionados, sem .harness/.state', () => {
+  const GENERATED = [
+    '.cursor/rules/harness-main.mdc',
+    '.cursor/rules/cmd-review.mdc',
+    '.claude/commands/harness/review.md',
+    'CLAUDE.md',
+  ]
+
+  it('atualiza os arquivos gerados que ficaram defasados, com backup', async () => {
+    await sync()
+    const stale = Object.fromEntries(await Promise.all(GENERATED.map(async f => [f, await read(f)])))
+
+    // quem clonou recebe os gerados antigos, a fonte já alterada e nenhum manifesto
+    await rm(at('.harness/.state'), { recursive: true })
+    await put('.harness/core/rules.md', (await read('.harness/core/rules.md')) + '\n- Regra nova do time\n')
+    const review = '.harness/commands/shared/review.md'
+    await put(review, (await read(review)).replace('## Steps', '## Steps\n\n0. Passo novo do time'))
+    // e alguém ajustou um gerado à mão antes de versionar
+    await put('.cursor/rules/cmd-review.mdc', stale['.cursor/rules/cmd-review.mdc'] + '\najuste manual\n')
+
+    await sync()
+
+    expect(await read('.cursor/rules/harness-main.mdc')).toContain('Regra nova do time')
+    expect(await read('CLAUDE.md')).toContain('Regra nova do time')
+    expect(await read('.cursor/rules/cmd-review.mdc')).toContain('Passo novo do time')
+    expect(await read('.claude/commands/harness/review.md')).toContain('Passo novo do time')
+
+    // nada foi sobrescrito sem cópia: o ajuste manual está no backup
+    const [stamp] = await readdir(at('.harness/.state/backups'))
+    const backup = (f: string) => read(`.harness/.state/backups/${stamp}/${f}`)
+    expect(await backup('.cursor/rules/cmd-review.mdc')).toContain('ajuste manual')
+    expect(await backup('.claude/commands/harness/review.md')).toBe(stale['.claude/commands/harness/review.md'])
+    expect(await backup('.cursor/rules/harness-main.mdc')).toBe(stale['.cursor/rules/harness-main.mdc'])
+  })
+
+  it('gerado em dia é só adotado; arquivo da pessoa no mesmo lugar continua intocado', async () => {
+    await sync()
+    await rm(at('.harness/.state'), { recursive: true })
+    await put('.cursor/rules/minha.mdc', '---\ndescription: minha\n---\n\nminha regra\n')
+    await put('.claude/commands/harness/meu.md', 'meu comando\n')
+    await put('.claude/commands/harness/review.md', 'reescrevi este comando do zero\n')
+
+    await sync()
+
+    expect(await read('.cursor/rules/minha.mdc')).toContain('minha regra')
+    expect(await read('.claude/commands/harness/meu.md')).toBe('meu comando\n')
+    expect(await read('.claude/commands/harness/review.md')).toBe('reescrevi este comando do zero\n')
+    await expect(stat(at('.harness/.state/backups'))).rejects.toThrow()
+    expect(JSON.parse(await read('.harness/.state/generated.json')).files)
+      .toHaveProperty(['.cursor/rules/harness-main.mdc'])
+  })
+})

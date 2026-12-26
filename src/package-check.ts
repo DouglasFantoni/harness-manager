@@ -1,12 +1,18 @@
 import { readFile } from 'fs/promises'
 import { resolve } from 'path'
 
+/** Nome deste pacote (binários: `harness` e `kit-harness`). */
+export const PACKAGE_NAME = 'kit-harness'
+
 /**
- * O projeto não está publicado no npm: os nomes abaixo, quando resolvidos pelo
- * registry, trazem código de terceiros. Versões antigas do `init` os adicionavam.
+ * Nomes que versões antigas do `init` adicionavam ao package.json do projeto.
+ * No registry do npm eles pertencem a terceiros: um install traria código de
+ * outra pessoa. O nome deste projeto é `kit-harness` e nunca entra nesta lista.
  */
-const NAMES = ['@ai-harness/cli', '@ai-harness/sync']
+const THIRD_PARTY_NAMES = ['@ai-harness/cli', '@ai-harness/sync']
 const SAFE_PREFIXES = ['file:', 'link:', 'workspace:', 'portal:', 'github:DouglasFantoni/']
+// optionalDependencies também são instaladas sem ninguém pedir
+const FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies']
 
 export async function findThirdPartyHarnessDep(root: string): Promise<string[]> {
   let pkg: Record<string, Record<string, string> | undefined>
@@ -16,8 +22,8 @@ export async function findThirdPartyHarnessDep(root: string): Promise<string[]> 
     return []
   }
   const found: string[] = []
-  for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
-    for (const name of NAMES) {
+  for (const field of FIELDS) {
+    for (const name of THIRD_PARTY_NAMES) {
       const version = pkg?.[field]?.[name]
       if (typeof version !== 'string') continue
       if (SAFE_PREFIXES.some(p => version.startsWith(p))) continue
@@ -32,8 +38,8 @@ const REMOTE_RUN =
   /\b(npx|bunx|pnpx|npm exec|(?:pnpm|yarn) dlx)\s+((?:-\S+\s+)*)(?:@ai-harness\/(?:cli|sync)|harness|harness-manager)(?=$|[\s@;&|"'])/g
 
 /**
- * O comando baixa um pacote de terceiro? Com `localInstall` (dependência segura
- * no package.json), só os que ignoram a instalação local (`dlx`) contam.
+ * O comando baixa um pacote de terceiro? Com `localInstall` (o projeto
+ * declara o harness), só os que ignoram a instalação local (`dlx`) contam.
  */
 export function runsThirdPartyHarness(command: string, localInstall = false): boolean {
   return [...command.matchAll(REMOTE_RUN)].some(([, runner, flags]) => {
@@ -42,19 +48,28 @@ export function runsThirdPartyHarness(command: string, localInstall = false): bo
   })
 }
 
-/** O package.json declara o harness a partir de uma origem segura (file:, workspace:...). */
-export async function hasSafeHarnessDep(root: string): Promise<boolean> {
+async function declaredNames(root: string): Promise<string[]> {
   const pkg = await readFile(resolve(root, 'package.json'), 'utf-8').then(JSON.parse).catch(() => null)
-  const declared = ['dependencies', 'devDependencies', 'optionalDependencies']
-    .some(field => NAMES.some(name => typeof pkg?.[field]?.[name] === 'string'))
-  return declared && (await findThirdPartyHarnessDep(root)).length === 0
+  return FIELDS.flatMap(field => Object.keys(pkg?.[field] ?? {}))
+}
+
+/** Os nomes antigos estão declarados a partir do código (file:, workspace:...). */
+async function hasOldNameFromSource(root: string): Promise<boolean> {
+  const declared = await declaredNames(root)
+  return THIRD_PARTY_NAMES.some(n => declared.includes(n)) &&
+    (await findThirdPartyHarnessDep(root)).length === 0
+}
+
+/** O projeto declara este pacote: o comando `harness` local é o nosso. */
+export async function hasLocalHarness(root: string): Promise<boolean> {
+  return (await declaredNames(root)).includes(PACKAGE_NAME) || hasOldNameFromSource(root)
 }
 
 /** Pacotes de terceiro já presentes em node_modules. */
 export async function findInstalledThirdParty(root: string): Promise<string[]> {
-  if (await hasSafeHarnessDep(root)) return []
+  if (await hasOldNameFromSource(root)) return []
   const found: string[] = []
-  for (const name of NAMES) {
+  for (const name of THIRD_PARTY_NAMES) {
     const path = `node_modules/${name}`
     const pkg = await readFile(resolve(root, path, 'package.json'), 'utf-8')
       .then(JSON.parse).catch(() => null)
@@ -68,7 +83,8 @@ export async function warnThirdPartyHarnessDep(root: string): Promise<void> {
   const found = await findThirdPartyHarnessDep(root)
   if (!found.length) return
   console.warn(
-    `⚠️  package.json: ${found.join(', ')} vem do npm e é um pacote de TERCEIRO, não este projeto.\n` +
+    `⚠️  package.json: ${found.join(', ')} vem do npm e é um pacote de TERCEIRO, não este projeto ` +
+    `(que se chama "${PACKAGE_NAME}").\n` +
     '   Remova a dependência antes do próximo install (instruções no README, seção Instalação).\n',
   )
 }

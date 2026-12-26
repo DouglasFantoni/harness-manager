@@ -408,7 +408,7 @@ describe('ClaudeCodeAdapter', () => {
     const adapter = new ClaudeCodeAdapter(claudeConfig, project, registry)
     await adapter.generate()
     const content = await readFile(resolve(TMP, '.claude/commands/harness/review.md'), 'utf-8')
-    expect(content.startsWith('---\ndescription: Code review\n---')).toBe(true)
+    expect(content.startsWith('---\ndescription: Code review\nallowed-tools: Bash(pnpm typecheck)\n---')).toBe(true)
     expect(content).toContain('Argumentos recebidos: $ARGUMENTS')
     expect(content).toContain('pnpm typecheck')
     expect(content).not.toContain('{{commands.typecheck}}')

@@ -5,6 +5,7 @@ import {
     fetchRegistryText,
     formatSemverWarning,
     loadRegistryConfig,
+    assertSafeLocalName,
     localInstallName,
     parsePackageRef,
     resolveSkillChangelogUrl,
@@ -43,6 +44,7 @@ export async function runSkillSync(args: string[]): Promise<void> {
   const dryRun  = args.includes('--dry-run')
   const check   = args.includes('--check')
   const target  = args.find(a => !a.startsWith('--'))
+  if (target) assertSafeLocalName(target)
 
   if (check) {
     await checkUpdates(target)
@@ -70,16 +72,17 @@ export async function runSkillAdd(args: string[]): Promise<void> {
   const registryConfig = await loadRegistryConfig()
   let ref: ReturnType<typeof parsePackageRef>
   let url: string
+  let installName: string
 
   try {
     ref = parsePackageRef(input)
     url = resolveSkillUrl(input, registryConfig)
+    installName = localInstallName(ref)
   } catch (err: unknown) {
     console.error(`❌ ${err instanceof Error ? err.message : String(err)}`)
     process.exit(1)
   }
 
-  const installName = localInstallName(ref)
   const destDir = resolve(skillsDir(), installName)
   const destPath = resolve(destDir, 'SKILL.md')
 

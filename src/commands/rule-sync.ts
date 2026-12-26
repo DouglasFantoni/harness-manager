@@ -5,6 +5,7 @@ import {
     fetchRegistryText,
     formatSemverWarning,
     loadRegistryConfig,
+    assertSafeLocalName,
     localInstallName,
     parsePackageRef,
     resolveRuleChangelogUrl,
@@ -43,6 +44,7 @@ export async function runRuleSync(args: string[]): Promise<void> {
   const dryRun = args.includes('--dry-run')
   const check  = args.includes('--check')
   const target = args.find(a => !a.startsWith('--'))
+  if (target) assertSafeLocalName(target)
 
   if (check) {
     await checkUpdates(target)
@@ -69,16 +71,17 @@ export async function runRuleAdd(args: string[]): Promise<void> {
   const registryConfig = await loadRegistryConfig()
   let ref: ReturnType<typeof parsePackageRef>
   let url: string
+  let installName: string
 
   try {
     ref = parsePackageRef(input)
     url = resolveRulePackUrl(input, registryConfig)
+    installName = localInstallName(ref)
   } catch (err: unknown) {
     console.error(`❌ ${err instanceof Error ? err.message : String(err)}`)
     process.exit(1)
   }
 
-  const installName = localInstallName(ref)
   const destPath = resolve(rulesDir(), `${installName}.md`)
 
   if (await fileExists(destPath)) {

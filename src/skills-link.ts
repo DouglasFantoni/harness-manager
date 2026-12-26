@@ -11,6 +11,10 @@ import {
 
 export type LinkStrategy = 'symlink' | 'copy'
 
+/** Motivos em que a pasta de destino inteira é recusada. */
+export const LEADS_INTO_SOURCE = 'o caminho leva para dentro da fonte das skills'
+export const LEADS_OUTSIDE = 'o caminho leva para fora do projeto'
+
 export interface SkillsLinkResult {
   /** Caminho absoluto da entrada `<destino>/<skill>` (ou da pasta, se for sobre ela). */
   target: string
@@ -116,6 +120,7 @@ export async function linkSkills(opts: {
   }
   const skills = await listSkills(sourceAbs)
   const realSource = await resolveReal(sourceAbs)
+  const realRoot = await resolveReal(projectRoot)
 
   return withWriter(projectRoot, dryRun, opts.writer, async out => {
     const results: SkillsLinkResult[] = []
@@ -146,8 +151,14 @@ export async function linkSkills(opts: {
       add(targetAbs, 'conflict', { reason: 'é um arquivo, não uma pasta' })
       return
     }
-    if (isInside(realSource, await resolveReal(targetAbs))) {
-      add(targetAbs, 'conflict', { reason: 'o caminho leva para dentro da fonte das skills' })
+    const realTarget = await resolveReal(targetAbs)
+    if (isInside(realSource, realTarget)) {
+      add(targetAbs, 'conflict', { reason: LEADS_INTO_SOURCE })
+      return
+    }
+    // ex.: `.cursor` é um link para fora — os links por skill seriam criados lá
+    if (!isInside(realRoot, realTarget)) {
+      add(targetAbs, 'conflict', { reason: LEADS_OUTSIDE })
       return
     }
     if (!st && !dryRun) await mkdir(targetAbs, { recursive: true })
