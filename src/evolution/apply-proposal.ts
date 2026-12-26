@@ -24,6 +24,13 @@ export async function appendToChangelog(proposal: Proposal): Promise<void> {
   await writeFile(changelogPath, content.trimEnd() + '\n' + entry + '\n', 'utf-8')
 }
 
+/** Entradas de memória precisam de título; acrescenta um quando o corpo não traz. */
+function entryBody(proposal: Proposal): string {
+  const body = proposal.body.trim()
+  if (proposal.meta.type !== 'memory' || /^#{1,6}\s/.test(body)) return body
+  return `## [${proposal.meta.created.slice(0, 7)}] ${proposal.meta.title}\n\n${body}`
+}
+
 export async function applyProposalContent(proposal: Proposal): Promise<void> {
   if (proposal.meta.status !== 'pending') {
     throw new Error(`proposta "${proposal.meta.id}" não está pending (status: ${proposal.meta.status})`)
@@ -41,7 +48,7 @@ export async function applyProposalContent(proposal: Proposal): Promise<void> {
   }
 
   const separator = existing.endsWith('\n') ? '\n' : '\n\n'
-  await writeFile(targetPath, existing.trimEnd() + separator + proposal.body.trim() + '\n', 'utf-8')
+  await writeFile(targetPath, existing.trimEnd() + separator + entryBody(proposal) + '\n', 'utf-8')
 }
 
 export async function applyProposal(

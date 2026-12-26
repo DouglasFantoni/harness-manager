@@ -1,4 +1,6 @@
-import { mkdir, rm, writeFile } from 'fs/promises'
+import { applyProposalContent } from '../../src/evolution/apply-proposal.js'
+import { createProposal } from '../../src/evolution/proposals.js'
+import { mkdir, rm, writeFile, mkdtemp, readFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { resolve } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -237,7 +239,8 @@ describe('evolution', () => {
       expect(applied.meta.status).toBe('applied')
 
       const mistakes = await readFile(resolve(TMP, '.harness/memory/mistakes.md'), 'utf-8')
-      expect(mistakes).toContain('INSS flat rate')
+      expect(mistakes).toContain('## [2026-05] INSS')
+      expect(mistakes).toContain('flat rate used')
 
       const changelog = await readFile(resolve(TMP, '.harness/evolution/changelog.md'), 'utf-8')
       expect(changelog).toContain('INSS flat rate')
@@ -284,5 +287,22 @@ describe('evolution', () => {
       expect(pending).toHaveLength(1)
       expect(pending[0]?.id).toContain('two')
     })
+  })
+})
+
+describe('entrada de memória sem título', () => {
+  it('recebe um título com o mês da proposta', async () => {
+    const dir = await mkdtemp(resolve(tmpdir(), 'harness-title-'))
+    vi.spyOn(process, 'cwd').mockReturnValue(dir)
+    await mkdir(resolve(dir, '.harness/memory'), { recursive: true })
+    await writeFile(resolve(dir, '.harness/memory/mistakes.md'), '# Mistakes\n')
+    const proposal = await createProposal({
+      target: 'memory/mistakes.md', title: 'Sem título', body: 'texto', created: '2026-05-02',
+    })
+    await applyProposalContent(proposal)
+    expect(await readFile(resolve(dir, '.harness/memory/mistakes.md'), 'utf-8'))
+      .toContain('## [2026-05] Sem título\n\ntexto')
+    vi.restoreAllMocks()
+    await rm(dir, { recursive: true, force: true })
   })
 })

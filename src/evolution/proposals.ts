@@ -1,6 +1,6 @@
 import { access, mkdir, readFile, readdir, writeFile } from 'fs/promises'
 import matter from 'gray-matter'
-import { resolve } from 'path'
+import { basename, resolve } from 'path'
 import type { Proposal, ProposalMeta, ProposalStatus, ProposalType } from '../types.js'
 import { todayIso } from './config.js'
 import { proposedDir } from './paths.js'
@@ -82,7 +82,7 @@ function validateProposalMeta(data: Record<string, unknown>, filename: string): 
 
 export async function readProposalFile(filePath: string): Promise<Proposal> {
   const raw = await readFile(filePath, 'utf-8')
-  const filename = filePath.split('/').pop() ?? 'proposal.md'
+  const filename = basename(filePath)
   return parseProposalContent(raw, filename, filePath)
 }
 
