@@ -1,8 +1,10 @@
-import { cp, writeFile, readFile, access } from 'fs/promises'
-import { resolve, dirname } from 'path'
+import { writeFile, readFile, access } from 'fs/promises'
+import { resolve, dirname, relative } from 'path'
 import { fileURLToPath } from 'url'
 import { detectProject } from '../detector/index.js'
 import { updateGitignore } from '../gitignore.js'
+import { OutputWriter } from '../safe-write.js'
+import { copyScaffold } from '../scaffold-copy.js'
 import { linkIgnoreEntries, linkSkills, printLinkResults } from '../skills-link.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -25,7 +27,8 @@ export async function runInit(args: string[]): Promise<void> {
   const alreadyExists = await fileExists(harnessDir())
   if (alreadyExists && !force) {
     console.log('⚠️  .harness/ já existe neste projeto.')
-    console.log('   Use --force para reinicializar (atenção: sobrescreve arquivos do scaffold).')
+    console.log('   Use --force para atualizar os arquivos do scaffold (com backup).')
+    console.log('   core/, memory/, evolution/, specs/ e a configuração são preservados.')
     console.log('   Para apenas regenerar adapters: harness sync\n')
     return
   }
@@ -37,12 +40,16 @@ export async function runInit(args: string[]): Promise<void> {
     throw new Error(`Scaffold não encontrado em: ${SCAFFOLD}`)
   }
 
-  await cp(SCAFFOLD, harnessDir(), {
-    recursive: true,
-    force,
-    filter: (src) => !src.endsWith('project-details.json'),
-  })
-  console.log('   ✅ Estrutura base criada\n')
+  const writer = await OutputWriter.open(getRoot(), { dryRun: false })
+  const copied = await copyScaffold(SCAFFOLD, harnessDir(), writer)
+  await writer.save()
+  console.log('   ✅ Estrutura base criada')
+  if (alreadyExists) {
+    copied.updated.forEach(f => console.log(`   atualizado: .harness/${f}`))
+    copied.preserved.forEach(f => console.log(`   preservado: .harness/${f}`))
+    if (copied.backupDir) console.log(`   cópia de segurança em ${relative(getRoot(), copied.backupDir)}`)
+  }
+  console.log()
 
   // 3. Cria symlinks (ou cópias no Windows) para as ferramentas de AI
   const ignoreEntries = await runSkillsLink()
