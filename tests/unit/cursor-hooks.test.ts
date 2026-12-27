@@ -57,6 +57,15 @@ describe('cursor-hooks', () => {
     expect(file.hooks.beforeSubmitPrompt?.[0]._harness).toBe('pre-task')
   })
 
+  it('não usa failClosed por padrão, só com fail_closed no hook', () => {
+    const bodies = new Map([['pre-task', 'A'], ['on-error', 'B']])
+    const def = buildHarnessHooksFromRegistry(hooks, bodies)
+    expect(Object.values(def.hooks).flat().every(h => !('failClosed' in h))).toBe(true)
+
+    const strict = buildHarnessHooksFromRegistry([{ ...hooks[0], fail_closed: true }], bodies)
+    expect(strict.hooks.beforeSubmitPrompt?.[0].failClosed).toBe(true)
+  })
+
   it('readHarnessHookBody devolve o mesmo texto com CRLF ou LF', async () => {
     const root = await mkdtemp(join(tmpdir(), 'harness-hooks-'))
     try {

@@ -1,0 +1,53 @@
+import { lstat, readdir } from 'fs/promises'
+import { relative, resolve } from 'path'
+import { escapesProject, toPosix } from './safe-write.js'
+import type { Registry } from './types.js'
+
+/** Fontes cujo texto vai para os arquivos gerados. Skills têm proteção própria (não são copiadas). */
+const EMBEDDED = [
+  '.harness/core/rules.md',
+  '.harness/core/rules',
+  '.harness/core/context.md',
+  '.harness/core/glossary.md',
+  '.harness/commands',
+  '.harness/hooks',
+]
+
+/**
+ * Fontes que são (ou passam por) link para fora do projeto. Continuam valendo,
+ * porque há quem compartilhe regras assim; quem chama só avisa.
+ */
+export async function findExternalSources(
+  root: string,
+  registry?: Pick<Registry, 'commands' | 'hooks'>,
+): Promise<string[]> {
+  const found = new Set<string>()
+  // link quebrado ou em laço não entra em nenhum gerado
+  const escapes = (path: string) => escapesProject(path, root).catch(() => false)
+
+  async function walk(path: string): Promise<void> {
+    const st = await lstat(path).catch(() => null)
+    if (!st) return
+    if (await escapes(path)) {
+      found.add(toPosix(relative(root, path)))
+      return
+    }
+    // links para dentro do projeto não são percorridos (evita laços)
+    if (!st.isDirectory()) return
+    for (const name of await readdir(path)) await walk(resolve(path, name))
+  }
+
+  for (const source of EMBEDDED) await walk(resolve(root, source))
+
+  // o index.json também pode apontar para fora (`../..`) ou passar por uma pasta linkada
+  const registered = [
+    ...(registry?.commands ?? []).map(c => resolve(root, '.harness/commands', c.file)),
+    ...(registry?.hooks ?? []).map(h => resolve(root, '.harness/hooks', h.file)),
+  ]
+  for (const path of registered) {
+    const rel = toPosix(relative(root, path))
+    const covered = [...found].some(f => rel === f || rel.startsWith(`${f}/`))
+    if (!covered && await lstat(path).catch(() => null) && await escapes(path)) found.add(rel)
+  }
+  return [...found].sort()
+}

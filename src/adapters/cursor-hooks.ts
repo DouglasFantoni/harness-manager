@@ -88,7 +88,9 @@ export function buildHarnessHooksFromRegistry(
     for (const { event, matcher, failClosed } of mappings) {
       const def = buildHarnessPromptHook(hook.name, body, {
         matcher,
-        failClosed: failClosed ?? hook.blocks,
+        // `blocks` é a política do texto, não licença para travar o Cursor se o
+        // modelo do hook falhar ou demorar: failClosed só por pedido explícito
+        failClosed: failClosed ?? hook.fail_closed === true,
       })
       if (!result.hooks[event]) result.hooks[event] = []
       result.hooks[event].push(def)

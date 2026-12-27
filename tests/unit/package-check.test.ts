@@ -110,13 +110,15 @@ describe('pacote de terceiro', () => {
     }
   })
 
-  it('a documentação instala kit-harness pelo npm', async () => {
+  // enquanto não houver publicação, o nome no registry pode ser registrado por qualquer um
+  it('a documentação instala pelo .tgz e diz que o pacote não está no npm', async () => {
     const readme = await readFile(join(REPO, 'README.md'), 'utf-8')
-    expect(readme).toMatch(/npm install -g kit-harness\b/)
-    expect(readme).toMatch(/npx kit-harness init\b/)
-    for (const file of ['README.md', 'CHANGELOG.md']) {
+    expect(readme).toMatch(/npm install -g \.\/kit-harness-[\d.]+\.tgz/)
+    expect(readme).toMatch(/ainda não está publicado no npm/i)
+    for (const file of ['README.md', 'HOW_IT_WORKS.md', 'CHANGELOG.md']) {
       const text = await readFile(join(REPO, file), 'utf-8')
-      expect(text, file).not.toMatch(/ainda não (está |foi )?publicado/i)
+      expect(text, file).not.toMatch(/npx (-y )?kit-harness/)
+      expect(text, file).not.toMatch(/(npm (i|install|add)|pnpm (add|dlx)|yarn add)( -\S+)* kit-harness(@|\s|`|$)/m)
     }
   })
 })

@@ -6,6 +6,7 @@ import { mirrorRootProblem } from '../adapters/mirror-guard.js'
 import { DEFAULT_AGENT_SKILLS_MIRROR_ROOT, DEFAULT_COPILOT_MIRROR_ROOT } from '../config.js'
 import { knowledgeStatus } from '../content-status.js'
 import { analyzeContextBudget } from '../context-budget.js'
+import { findExternalSources } from '../external-links.js'
 import {
   findInstalledThirdParty,
   findThirdPartyHarnessDep,
@@ -115,7 +116,7 @@ export async function checkDependencies(root: string, workspaces: string[] = [])
       id: 'third-party-package',
       severity: 'error',
       message: 'Dependência do npm com o nome do harness: é um pacote de TERCEIRO, não este projeto',
-      fix: 'Remova a linha antes do próximo install e instale o pacote `kit-harness` (README, seção Instalação)',
+      fix: 'Remova a linha antes do próximo install e instale o `kit-harness` a partir do código (README, seção Instalação; ainda não está no npm)',
     }),
     ...whenAny(installed, {
       id: 'third-party-installed',
@@ -127,7 +128,7 @@ export async function checkDependencies(root: string, workspaces: string[] = [])
       id: 'third-party-npx',
       severity: 'error',
       message: 'Comando que baixa do npm um pacote de terceiro quando o harness não está instalado',
-      fix: 'Troque por `harness <comando>`, com o pacote `kit-harness` instalado',
+      fix: 'Troque por `harness <comando>`, com o `kit-harness` instalado a partir do código (ainda não está no npm; não use npx)',
     }),
   ]
 }
@@ -408,6 +409,15 @@ export async function checkLinks(
   ]
 }
 
+export async function checkExternalSources(root: string): Promise<Finding[]> {
+  return whenAny(await findExternalSources(root, await loadRegistry()), {
+    id: 'external-source',
+    severity: 'warning',
+    message: 'Links para fora do projeto: o conteúdo entra nos arquivos gerados',
+    fix: 'Se o compartilhamento é intencional, confira o que vai para o git; se não, troque o link por um arquivo do projeto',
+  })
+}
+
 // ─── Plano do sync ───────────────────────────────────────────────────────────
 
 export async function checkSyncPlan(
@@ -501,6 +511,42 @@ export async function checkSyncPlan(
 
 // ─── Sobras ──────────────────────────────────────────────────────────────────
 
+/**
+ * O que sobra da cópia da pasta inteira de skills que versões antigas faziam no
+ * Windows: o sync atualiza as skills, mas não apaga índice, modelo nem skills
+ * que saíram da fonte. Skills que o índice antigo não cita podem ser da pessoa.
+ */
+async function oldCopyLeftovers(
+  root: string,
+  target: string,
+  source: string,
+  owned: Set<string>,
+): Promise<string[]> {
+  // link (da pasta ou acima dela) para a fonte não é cópia
+  if (!(await lstat(target).catch(() => null))?.isDirectory()) return []
+  if (isInside(source, await resolveReal(target))) return []
+  if (!(await read(resolve(target, '_index.md')))?.startsWith('# Skills Registry')) return []
+
+  const index = await read(resolve(target, 'index.json'))
+  let listed: unknown[] = []
+  try {
+    listed = JSON.parse(index ?? '{}').skills ?? []
+  } catch {}
+  const stale: string[] = []
+  for (const item of Array.isArray(listed) ? listed : []) {
+    const name = (item as { name?: unknown } | null)?.name
+    if (typeof name !== 'string' || !/^[\w-]+$/.test(name)) continue
+    if (!(await exists(resolve(root, '.harness/skills', name)))) stale.push(name)
+  }
+
+  const found: string[] = []
+  for (const name of new Set(['_index.md', 'index.json', '_template', '_harness', ...stale])) {
+    const path = resolve(target, name)
+    if (await exists(path) && ![...owned].some(o => isInside(path, o))) found.push(path)
+  }
+  return found
+}
+
 export async function checkLeftovers(
   root: string,
   config: HarnessConfig,
@@ -564,6 +610,11 @@ export async function checkLeftovers(
 
   if (await exists(resolve(root, '.harness/skills/_harness'))) leftovers.push('.harness/skills/_harness')
 
+  const targets = new Set([...DEFAULT_SKILL_FOLDERS, ...(config.skills?.targets ?? [])].map(t => resolve(root, t)))
+  for (const target of targets) {
+    leftovers.push(...(await oldCopyLeftovers(root, target, source, owned)).map(rel))
+  }
+
   return [
     ...whenAny(blocked, {
       id: 'sync-blocked',
@@ -581,7 +632,7 @@ export async function checkLeftovers(
       id: 'legacy-leftover',
       severity: 'warning',
       message: 'Sobras de versões antigas que o sync não atualiza nem remove',
-      fix: 'Confira se não há nada seu e apague',
+      fix: 'Rode harness sync antes (atualiza as skills copiadas), confira se não há nada seu e apague',
     }),
   ]
 }

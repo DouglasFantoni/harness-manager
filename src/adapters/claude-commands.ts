@@ -40,28 +40,46 @@ export function isGeneratedCommand(existing: string): boolean {
 /** Comandos de verificação do projeto que um slash command pode rodar sem pedir. */
 const VERIFY_COMMANDS = ['typecheck', 'lint', 'test'] as const
 
-/** Só palavras simples: nada de `&&`, `|`, `;`, `$()`, redirecionamento ou aspas. */
-const PLAIN_COMMAND = /^[\w@./:=+-]+( [\w@./:=+-]+)*$/
-
 const NOT_RUN_NOTE =
   'Se um comando de verificação acima não puder ser executado (sem permissão, sem valor ' +
   'configurado ou ambiente indisponível), escreva "não executado: <comando>" no resultado. ' +
   'Nunca o dê como aprovado sem ter rodado.'
 
-const SAFE_RUNNER = /^(?:npm|pnpm|yarn|bun|make|cargo|go|dotnet|mvn|gradle|\.\/gradlew|composer|poetry|pytest|tsc|vitest|jest|eslint)(?![\w-])(?!.*(?<![\w-])(?:dlx|exec|x)(?![\w-]))/
+/** Nome de script ou alvo que indica verificação (`lint`, `test:unit`, `type-check`). */
+const SCRIPT = '(?:typecheck|type-check|tsc|lint|test|check)(?:[:-](?!fix\\b|watch\\b)[\\w-]+)*'
+
+/**
+ * Formas aceitas, por inteiro. Instalar, baixar ou executar pacote
+ * (`install`, `add`, `dlx`, `exec`, `go run`, `npx`) não se encaixa em nenhuma.
+ */
+const SAFE_SHAPES = [
+  // workspaces antes do script: -r, --filter <pacote>
+  `(?:npm (?:test|t|run ${SCRIPT})(?: --workspaces| --if-present)*)`,
+  `(?:(?:pnpm|yarn|bun)(?: -r| --recursive| --filter[ =][@\\w./-]+)*(?: run)? ${SCRIPT})`,
+  `(?:composer(?: run)? ${SCRIPT})`,
+  `(?:make ${SCRIPT})`,
+  '(?:cargo (?:test|check|clippy|fmt --check)(?: --all| --workspace| --all-targets| --all-features)*)',
+  '(?:go (?:test|vet)(?: \\./\\.\\.\\.| \\.)?)',
+  '(?:dotnet test)',
+  '(?:(?:mvn|gradle|\\./gradlew)(?: -q)? (?:test|check|verify|lint))',
+  '(?:(?:poetry run )?(?:pytest|mypy|ruff check)(?: -q)?(?: \\.| \\w[\\w-]*/?)?)',
+  '(?:tsc(?: --noEmit)?)',
+  '(?:vitest run|jest)',
+  '(?:eslint(?: \\.| \\w[\\w-]*/?)?(?: --max-warnings[ =]0)?)',
+]
+const SAFE_COMMAND = new RegExp(`^(?:${SAFE_SHAPES.join('|')})$`)
 
 /**
  * `allowed-tools` com o menor escopo possível: exatamente os comandos de
- * verificação do projeto que o texto do comando manda rodar. Valor com
- * operador de shell não entra (ficaria amplo demais): cai no aviso acima.
+ * verificação do projeto que o texto do comando manda rodar. Valor fora das
+ * formas acima (ou com operador de shell) não entra: o Claude Code pede permissão.
  */
 export function allowedToolsFor(source: string, project: ProjectDetails): string[] {
   const tools: string[] = []
   for (const key of VERIFY_COMMANDS) {
     if (!source.includes(`{{commands.${key}}}`)) continue
     const value = project.commands[key]?.trim()
-    // pré-aprovar só ferramentas de build conhecidas, sem subcomando que baixe código
-    if (value && PLAIN_COMMAND.test(value) && SAFE_RUNNER.test(value)) tools.push(`Bash(${value})`)
+    if (value && SAFE_COMMAND.test(value)) tools.push(`Bash(${value})`)
   }
   return tools
 }
