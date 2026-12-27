@@ -127,7 +127,7 @@ export async function checkDependencies(root: string, workspaces: string[] = [])
     ...whenAny(commands, {
       id: 'third-party-npx',
       severity: 'error',
-      message: 'Comando que baixa do npm um pacote de terceiro quando o harness não está instalado',
+      message: 'Comando que baixa do npm um pacote que não é este projeto quando o harness não está instalado',
       fix: 'Troque por `harness <comando>`, com o `kit-harness` instalado a partir do código (ainda não está no npm; não use npx)',
     }),
   ]
@@ -520,6 +520,7 @@ async function oldCopyLeftovers(
   root: string,
   target: string,
   source: string,
+  skillsSource: string,
   owned: Set<string>,
 ): Promise<string[]> {
   // link (da pasta ou acima dela) para a fonte não é cópia
@@ -536,7 +537,7 @@ async function oldCopyLeftovers(
   for (const item of Array.isArray(listed) ? listed : []) {
     const name = (item as { name?: unknown } | null)?.name
     if (typeof name !== 'string' || !/^[\w-]+$/.test(name)) continue
-    if (!(await exists(resolve(root, '.harness/skills', name)))) stale.push(name)
+    if (!(await exists(resolve(root, skillsSource, name)))) stale.push(name)
   }
 
   const found: string[] = []
@@ -610,9 +611,10 @@ export async function checkLeftovers(
 
   if (await exists(resolve(root, '.harness/skills/_harness'))) leftovers.push('.harness/skills/_harness')
 
+  const skillsSource = config.skills?.source ?? '.harness/skills'
   const targets = new Set([...DEFAULT_SKILL_FOLDERS, ...(config.skills?.targets ?? [])].map(t => resolve(root, t)))
   for (const target of targets) {
-    leftovers.push(...(await oldCopyLeftovers(root, target, source, owned)).map(rel))
+    leftovers.push(...(await oldCopyLeftovers(root, target, source, skillsSource, owned)).map(rel))
   }
 
   return [

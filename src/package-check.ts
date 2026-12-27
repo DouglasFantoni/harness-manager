@@ -34,11 +34,16 @@ export async function findThirdPartyHarnessDep(root: string): Promise<string[]> 
   return found
 }
 
-const REMOTE_RUN =
-  /\b(npx|bunx|pnpx|npm exec|npm x|bun x|(?:pnpm|yarn) dlx)\s+((?:-\S+\s+)*)["']?(?:@ai-harness\/(?:cli|sync)|harness|harness-manager)(?=$|[\s@;&|"'])/g
+// PACKAGE_NAME entra na lista só enquanto não for publicado: até lá, quem
+// registrar o nome no npm entrega o próprio código. Tirar ao publicar.
+const REMOTE_RUN = new RegExp(
+  String.raw`\b(npx|bunx|pnpx|npm exec|npm x|bun x|(?:pnpm|yarn) dlx)\s+((?:-\S+\s+)*)["']?` +
+  String.raw`(?:@ai-harness\/(?:cli|sync)|harness|harness-manager|${PACKAGE_NAME})(?=$|[\s@;&|"'])`,
+  'g',
+)
 
 /**
- * O comando baixa um pacote de terceiro? Com `localInstall` (o projeto
+ * O comando baixa do registry algo que não é este projeto? Com `localInstall` (o projeto
  * declara o harness), só os que ignoram a instalação local (`dlx`) contam.
  */
 export function runsThirdPartyHarness(command: string, localInstall = false): boolean {

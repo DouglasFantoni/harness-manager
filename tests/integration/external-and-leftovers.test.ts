@@ -76,6 +76,23 @@ describe('sobras da cópia antiga da pasta de skills', () => {
     ])
   })
 
+  it('com skills.source próprio, a skill que está na fonte não é sobra', async () => {
+    const path = at('.harness/harness.config.json')
+    const config = JSON.parse(await readFile(path, 'utf-8'))
+    config.skills = { ...config.skills, source: 'docs/skills' }
+    await writeFile(path, JSON.stringify(config))
+    await put('docs/skills/atual/SKILL.md', 'atual\n')
+    await put('.claude/skills/_index.md', '# Skills Registry\n')
+    await put('.claude/skills/index.json', JSON.stringify({ skills: [{ name: 'atual' }, { name: 'antiga' }] }))
+    await put('.claude/skills/antiga/SKILL.md', 'velha\n')
+    await put('.claude/skills/atual/SKILL.md', 'atual\n')
+    // sem sync: é o estado em que o doctor encontra quem acabou de atualizar
+
+    const paths = (await finding('legacy-leftover'))?.paths
+    expect(paths).toContain('.claude/skills/antiga')
+    expect(paths).not.toContain('.claude/skills/atual')
+  })
+
   it('pasta só com skills suas não é sobra', async () => {
     await put('.claude/skills/minha/SKILL.md', 'minha\n')
     await put('.claude/skills/_template/SKILL.md', 'meu modelo\n')

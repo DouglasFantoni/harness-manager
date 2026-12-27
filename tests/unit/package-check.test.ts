@@ -37,7 +37,7 @@ describe('pacote de terceiro', () => {
       expect(run('npx', rest), rest).toBe(true)
     }
     expect(run('pnpm dlx', 'harness')).toBe(true)
-    for (const rest of ['kit-harness sync', '-y kit-harness@1', 'harness-outro', '--no-install harness', 'eslint harness', '-p ./x.tgz harness']) {
+    for (const rest of ['harness-outro', '--no-install harness', 'eslint harness', '-p ./x.tgz harness']) {
       expect(run('npx', rest), rest).toBe(false)
     }
     expect(runsThirdPartyHarness('pnpm exec harness sync')).toBe(false)
@@ -93,6 +93,19 @@ describe('pacote de terceiro', () => {
     await writeFile(join(root, 'package.json'), original)
     await runInit([])
     expect(await readFile(join(root, 'package.json'), 'utf-8')).toBe(original)
+  })
+
+  // sem publicação, o nome no registry pode ser registrado por qualquer pessoa
+  it('acusa baixar o kit-harness do registry enquanto não há publicação', () => {
+    const cmd = (runner: string, rest = 'kit-harness sync') => `${runner} ${rest}`
+    for (const runner of ['npx', 'npx -y', 'bunx', 'npm exec', 'pnpm dlx', 'yarn dlx']) {
+      expect(runsThirdPartyHarness(cmd(runner)), runner).toBe(true)
+    }
+    expect(runsThirdPartyHarness(cmd('npx -p', 'kit-harness@latest harness sync'))).toBe(true)
+    expect(runsThirdPartyHarness(cmd('npx --no'))).toBe(false)
+    expect(runsThirdPartyHarness(cmd('npx'), true)).toBe(false)
+    expect(runsThirdPartyHarness(cmd('pnpm dlx'), true)).toBe(true)
+    expect(runsThirdPartyHarness('npx kit-harness-outro')).toBe(false)
   })
 
   it('nenhum texto manda rodar o harness com npx', async () => {

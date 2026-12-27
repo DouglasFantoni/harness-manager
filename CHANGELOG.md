@@ -15,6 +15,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - `doctor`: lê `workspaces` e Dockerfiles, reconhece `npm x`/`bun x`, segue `@import` aninhado, não quebra com config malformada e não duplica `sync-blocked`.
 - `sync` e `doctor` (`external-source`) avisam quando regras, contexto, glossário, comandos ou hooks são links para fora do projeto
 - `doctor`: aponta sobras da cópia da pasta inteira de skills feita por versões antigas no Windows
+- `doctor` (`third-party-npx`) também acusa comandos que baixariam o `kit-harness` do registry, onde ele ainda não está publicado
 - `fail_closed` por hook em `.harness/hooks/index.json`, para quem quer o Cursor bloqueando quando o hook falha
 - `harness doctor`: diagnóstico somente leitura da instalação, com como resolver cada achado; sai com 1 em erro (`--strict` inclui avisos; `--json` para máquinas)
 
@@ -33,6 +34,9 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - Buscas remotas têm tempo limite de 30s
 
 ### Corrigido
+
+- O hook `on-command` do Cursor nunca rodava: o `matcher` de `beforeSubmitPrompt` não é comparado com o texto do prompt. Agora não há `matcher`, e o próprio hook se limita a prompts que começam com `/`
+- `doctor` não aponta como sobra uma skill que está na pasta de `skills.source`
 - `skill-sync` e `rule-sync` não perdem mais edições feitas fora do bloco `HARNESS:CUSTOM`: antes de substituir, guardam cópia em `.harness/.state/backups/` (`--dry-run` avisa). Itens sem registro nesta máquina (instalados antes, ou clone novo) ganham cópia na primeira atualização
 - `init`/`sync` preservam skills, `CLAUDE.md`, regras do Cursor e `hooks.json` existentes
 - `init --force` preserva memória, regras, specs e configuração
