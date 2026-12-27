@@ -525,7 +525,11 @@ async function oldCopyLeftovers(
 ): Promise<string[]> {
   // link (da pasta ou acima dela) para a fonte não é cópia
   if (!(await lstat(target).catch(() => null))?.isDirectory()) return []
-  if (isInside(source, await resolveReal(target))) return []
+  const real = await resolveReal(target)
+  if (isInside(source, real)) return []
+  // skills.source pode ser uma das pastas conferidas: é a fonte, não uma cópia
+  const own = await resolveReal(resolve(root, skillsSource))
+  if (isInside(own, real) || isInside(real, own)) return []
   if (!(await read(resolve(target, '_index.md')))?.startsWith('# Skills Registry')) return []
 
   const index = await read(resolve(target, 'index.json'))

@@ -36,7 +36,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Corrigido
 
 - O hook `on-command` do Cursor nunca rodava: o `matcher` de `beforeSubmitPrompt` não é comparado com o texto do prompt. Agora não há `matcher`, e o próprio hook se limita a prompts que começam com `/`
-- `doctor` não aponta como sobra uma skill que está na pasta de `skills.source`
+- `doctor` não aponta como sobra uma skill que está na pasta de `skills.source`, nem arquivos da própria fonte quando ela é uma das pastas conferidas
 - `skill-sync` e `rule-sync` não perdem mais edições feitas fora do bloco `HARNESS:CUSTOM`: antes de substituir, guardam cópia em `.harness/.state/backups/` (`--dry-run` avisa). Itens sem registro nesta máquina (instalados antes, ou clone novo) ganham cópia na primeira atualização
 - `init`/`sync` preservam skills, `CLAUDE.md`, regras do Cursor e `hooks.json` existentes
 - `init --force` preserva memória, regras, specs e configuração

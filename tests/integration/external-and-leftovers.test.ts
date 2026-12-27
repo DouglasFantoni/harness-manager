@@ -93,6 +93,26 @@ describe('sobras da cópia antiga da pasta de skills', () => {
     expect(paths).not.toContain('.claude/skills/atual')
   })
 
+  // a própria fonte numa das pastas padrão (ou alcançada por link) não é cópia
+  it.each([
+    ['numa pasta padrão', '.claude/skills', null],
+    ['alcançada por link', 'shared/skills', 'shared'],
+  ])('skills.source %s não é acusada de sobra', async (_, source, linked) => {
+    const path = at('.harness/harness.config.json')
+    const config = JSON.parse(await readFile(path, 'utf-8'))
+    config.skills = { source, targets: ['.agents/skills'] }
+    await writeFile(path, JSON.stringify(config))
+    await put(`${source}/_index.md`, '# Skills Registry\n')
+    await put(`${source}/index.json`, JSON.stringify({ skills: [] }))
+    await put(`${source}/_template/SKILL.md`, 'modelo\n')
+    if (linked) {
+      await rm(at('.claude'), { recursive: true, force: true })
+      await linkDir(at(linked), at('.claude'))
+    }
+
+    expect((await finding('legacy-leftover'))?.paths ?? []).toEqual([])
+  })
+
   it('pasta só com skills suas não é sobra', async () => {
     await put('.claude/skills/minha/SKILL.md', 'minha\n')
     await put('.claude/skills/_template/SKILL.md', 'meu modelo\n')
