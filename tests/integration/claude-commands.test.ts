@@ -166,3 +166,22 @@ describe('skills do projeto no índice', () => {
     expect(await read('.harness/skills/_index.md')).not.toContain('Skills do projeto')
   })
 })
+
+describe('allowedToolsFor: formas aceitas', () => {
+  const allowed = (lint: string) =>
+    allowedToolsFor('{{commands.lint}}', { commands: { lint, custom: {} } } as unknown as ProjectDetails)
+
+  it.each([
+    'npm test', 'npm run lint', 'npm run lint:ci', 'pnpm typecheck', 'pnpm -r test', 'pnpm --filter @a/web lint',
+    'yarn run type-check', 'bun test', 'make check', 'cargo clippy --all-targets', 'go test ./...', 'dotnet test',
+    './gradlew check', 'poetry run pytest tests/', 'tsc --noEmit', 'vitest run', 'eslint src --max-warnings=0',
+  ])('aceita %j', value => expect(allowed(value)).toEqual([`Bash(${value})`]))
+
+  it.each([
+    'npm install x', 'npm i', 'npm ci', 'npm run deploy', 'npm test -- --x', 'pnpm add x', 'pnpm dlx x',
+    'yarn create x', 'bun x y', 'bun add y', 'go run example.com/x@latest', 'go install x@latest',
+    'go test -exec ./x ./...', 'cargo install x', 'make deploy', 'make -f /tmp/x test', 'composer require x/y',
+    'poetry add x', 'mvn dependency:get', 'gradle publish', 'pytest https://e.com/x', 'eslint --fix',
+    'pnpm lint:fix', 'npx tsc', './lint.sh', 'eslint ../fora',
+  ])('recusa %j', value => expect(allowed(value)).toEqual([]))
+})

@@ -8,6 +8,7 @@ import { loadConfig } from './config.js'
 import { KNOWLEDGE_FILES, knowledgeStatus } from './content-status.js'
 import { printContextBudgetWarnings } from './context-budget.js'
 import { generateContext } from './context-gen.js'
+import { findExternalSources } from './external-links.js'
 import { legacyIgnoreWarnings, updateGitignore } from './gitignore.js'
 import { generateIndexFiles } from './index-generator.js'
 import { DEFAULT_SKILL_FOLDERS, discoverProjectSkills } from './project-skills.js'
@@ -184,6 +185,13 @@ export async function syncWithReport(flags: SyncFlags): Promise<SyncReport> {
   if (indexFiles.length > 0) {
     const verb = flags.dryRun ? 'seria atualizado' : 'atualizado'
     indexFiles.forEach(f => console.log(`📋 ${relative(process.cwd(), f)} ${verb}`))
+    console.log()
+  }
+
+  const external = await findExternalSources(process.cwd(), registry)
+  if (external.length) {
+    console.warn('⚠️  Links para fora do projeto: o conteúdo entra nos arquivos gerados. Confira antes de commitar:')
+    external.forEach(path => console.warn(`   ${path}`))
     console.log()
   }
 

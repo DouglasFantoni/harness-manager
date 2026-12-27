@@ -7,6 +7,7 @@ import {
   checkBudget,
   checkContextImport,
   checkDependencies,
+  checkExternalSources,
   checkJsonFiles,
   checkKnowledge,
   checkLeftovers,
@@ -129,6 +130,7 @@ export async function diagnose(): Promise<DoctorReport> {
   await run('caminhos do projeto', () => checkProjectPaths(root, project))
   await run('import do contexto', () => checkContextImport(root, config))
   await run('links', () => checkLinks(root, config, plan))
+  await run('links para fora', () => checkExternalSources(root))
   await run('conhecimento', () => checkKnowledge(root))
   if (plan) {
     await run('plano do sync', () => quiet(() => checkSyncPlan(root, plan, owned)))

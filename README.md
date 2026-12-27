@@ -27,32 +27,28 @@
 
 O pacote se chama **`kit-harness`** e instala dois comandos equivalentes: `harness` e `kit-harness`.
 
-> Os nomes `@ai-harness/cli`, `harness` e `harness-manager` no registry são pacotes de terceiros: nunca os instale. O deste projeto é só `kit-harness`.
+**Ele ainda não está publicado no npm.** Instale a partir do código. Não use `npx` nem instale pelo nome: o registry entregaria o pacote que alguém tenha publicado com esse nome, e não este projeto. Os nomes `@ai-harness/cli`, `harness` e `harness-manager` no registry já são pacotes de terceiros.
 
 Requer Node 18 ou superior (`sync --watch` no Linux pede Node 20).
 
 ```bash
-# sem instalar, dentro do projeto
-npx kit-harness init
-npx kit-harness sync
-
-# ou instalado: comandos `harness` e `kit-harness` em qualquer projeto
-npm install -g kit-harness
-
-# ou, por projeto
-pnpm add -D kit-harness
-```
-
-Para atualizar a instalação global: `npm install -g kit-harness@latest`.
-
-Para instalar a partir do código:
-
-```bash
 git clone https://github.com/DouglasFantoni/harness-manager.git
 cd harness-manager
-npm ci && npm pack
-npm install -g ./kit-harness-*.tgz
+npm ci
+npm pack                                  # compila e gera kit-harness-1.0.0.tgz
+npm install -g ./kit-harness-1.0.0.tgz    # comandos `harness` e `kit-harness` em qualquer projeto
 ```
+
+Depois, dentro do seu projeto:
+
+```bash
+harness init
+harness sync
+```
+
+Para instalar por projeto, aponte o gerenciador de pacotes para o arquivo gerado (ex.: `npm install -D /caminho/para/kit-harness-1.0.0.tgz`).
+
+Para atualizar: `git pull` no clone e repita `npm ci`, `npm pack` e `npm install -g`.
 
 Se o seu `package.json` tem `"@ai-harness/cli": "latest"` (adicionado por versões antigas do `init`), remova a dependência antes do próximo install: esse nome é de outra pessoa. O `harness sync` avisa enquanto ela estiver lá.
 
@@ -157,7 +153,7 @@ harness sync
 | `.claude/skills`, `.cursor/skills`, `.github/skills` | um link por skill (cópia no Windows); skills suas ficam, nome igual é conflito |
 | `.claude/commands/harness/` | comandos gerados (`/harness:review`, `/harness:setup`, ...) |
 | `.cursor/rules/*.mdc`, MCP, mirrors | só arquivos que o harness gerou |
-| `.cursor/hooks.json` | troca só as entradas `_harness`; JSON inválido não é tocado |
+| `.cursor/hooks.json` | troca só as entradas `_harness` (hooks de prompt, sem `failClosed`); JSON inválido não é tocado |
 | `.gitignore` | só acrescenta linhas no próprio bloco |
 | `package.json` | não é alterado |
 
@@ -215,6 +211,16 @@ harness prompt spec-implement   # implementa a partir de spec
 harness prompt spec-to-tests    # gera testes dos critérios de aceite
 harness prompt memory-summarize # condensa memory quando crescer demais
 ```
+
+### Hooks do Cursor
+
+Os hooks gerados não usam `failClosed`: se o hook falhar ou estourar o tempo, o Cursor segue em frente. Uma resposta negativa do próprio hook continua valendo e, em `preToolUse` (`on-skill-load`), uma resposta inválida também bloqueia. Para bloquear também nas falhas, ponha `"fail_closed": true` no hook em `.harness/hooks/index.json` e rode `harness sync`.
+
+### Links e permissões
+
+Regras, contexto, glossário, comandos e hooks que são links para fora do projeto continuam funcionando, mas `sync` e `doctor` avisam, porque o conteúdo vai para os arquivos gerados.
+
+`allowed-tools` só pré-aprova comandos de verificação em formatos conhecidos, como `npm test`, `pnpm lint`, `make check`, `go test ./...`, `cargo clippy` ou `tsc --noEmit`. Os demais continuam funcionando, com o pedido de permissão do Claude Code.
 
 ### `harness doctor`
 

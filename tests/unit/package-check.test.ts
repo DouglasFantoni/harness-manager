@@ -37,7 +37,7 @@ describe('pacote de terceiro', () => {
       expect(run('npx', rest), rest).toBe(true)
     }
     expect(run('pnpm dlx', 'harness')).toBe(true)
-    for (const rest of ['kit-harness sync', '-y kit-harness@1', 'harness-outro', '--no-install harness', 'eslint harness', '-p ./x.tgz harness']) {
+    for (const rest of ['harness-outro', '--no-install harness', 'eslint harness', '-p ./x.tgz harness']) {
       expect(run('npx', rest), rest).toBe(false)
     }
     expect(runsThirdPartyHarness('pnpm exec harness sync')).toBe(false)
@@ -95,6 +95,19 @@ describe('pacote de terceiro', () => {
     expect(await readFile(join(root, 'package.json'), 'utf-8')).toBe(original)
   })
 
+  // sem publicação, o nome no registry pode ser registrado por qualquer pessoa
+  it('acusa baixar o kit-harness do registry enquanto não há publicação', () => {
+    const cmd = (runner: string, rest = 'kit-harness sync') => `${runner} ${rest}`
+    for (const runner of ['npx', 'npx -y', 'bunx', 'npm exec', 'pnpm dlx', 'yarn dlx']) {
+      expect(runsThirdPartyHarness(cmd(runner)), runner).toBe(true)
+    }
+    expect(runsThirdPartyHarness(cmd('npx -p', 'kit-harness@latest harness sync'))).toBe(true)
+    expect(runsThirdPartyHarness(cmd('npx --no'))).toBe(false)
+    expect(runsThirdPartyHarness(cmd('npx'), true)).toBe(false)
+    expect(runsThirdPartyHarness(cmd('pnpm dlx'), true)).toBe(true)
+    expect(runsThirdPartyHarness('npx kit-harness-outro')).toBe(false)
+  })
+
   it('nenhum texto manda rodar o harness com npx', async () => {
     const files = ['README.md', 'HOW_IT_WORKS.md', 'CHANGELOG.md'].map(f => join(REPO, f))
     for (const dir of ['src', 'scaffold']) {
@@ -110,13 +123,15 @@ describe('pacote de terceiro', () => {
     }
   })
 
-  it('a documentação instala kit-harness pelo npm', async () => {
+  // enquanto não houver publicação, o nome no registry pode ser registrado por qualquer um
+  it('a documentação instala pelo .tgz e diz que o pacote não está no npm', async () => {
     const readme = await readFile(join(REPO, 'README.md'), 'utf-8')
-    expect(readme).toMatch(/npm install -g kit-harness\b/)
-    expect(readme).toMatch(/npx kit-harness init\b/)
-    for (const file of ['README.md', 'CHANGELOG.md']) {
+    expect(readme).toMatch(/npm install -g \.\/kit-harness-[\d.]+\.tgz/)
+    expect(readme).toMatch(/ainda não está publicado no npm/i)
+    for (const file of ['README.md', 'HOW_IT_WORKS.md', 'CHANGELOG.md']) {
       const text = await readFile(join(REPO, file), 'utf-8')
-      expect(text, file).not.toMatch(/ainda não (está |foi )?publicado/i)
+      expect(text, file).not.toMatch(/npx (-y )?kit-harness/)
+      expect(text, file).not.toMatch(/(npm (i|install|add)|pnpm (add|dlx)|yarn add)( -\S+)* kit-harness(@|\s|`|$)/m)
     }
   })
 })

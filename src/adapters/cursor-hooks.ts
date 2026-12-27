@@ -8,14 +8,22 @@ import type { HookMeta, ProjectDetails } from '../types.js'
 /** Harness hook name → Cursor hook events (prompt-based bridge). */
 export const HARNESS_HOOK_CURSOR_MAP: Record<
   string,
-  Array<{ event: string; matcher?: string; failClosed?: boolean }>
+  Array<{ event: string; matcher?: string; failClosed?: boolean; scope?: string }>
 > = {
   'pre-task': [{ event: 'beforeSubmitPrompt' }],
   'on-ambiguity': [{ event: 'beforeSubmitPrompt' }],
   'on-error': [{ event: 'postToolUseFailure' }],
   'post-task': [{ event: 'stop' }],
   'on-skill-load': [{ event: 'preToolUse', matcher: 'Read' }],
-  'on-command': [{ event: 'beforeSubmitPrompt', matcher: '/\\w+' }],
+  // sem matcher: em beforeSubmitPrompt ele é comparado com `UserPromptSubmit`,
+  // não com o texto do prompt, então o escopo vai no próprio texto do hook
+  'on-command': [{
+    event: 'beforeSubmitPrompt',
+    scope:
+      'This hook applies only if the submitted prompt starts with a slash command (e.g. "/review"). ' +
+      'For any other prompt, return {"ok": true} without evaluating the checklist. ' +
+      'Do not block over an item you cannot verify from the hook input.',
+  }],
 }
 
 const PROMPT_MAX_CHARS = 2400
@@ -48,7 +56,7 @@ export async function readHarnessHookBody(
 export function buildHarnessPromptHook(
   hookName: string,
   body: string,
-  opts?: { matcher?: string; failClosed?: boolean },
+  opts?: { matcher?: string; failClosed?: boolean; scope?: string },
 ): CursorHookDefinition {
   const trimmed =
     body.length > PROMPT_MAX_CHARS
@@ -58,6 +66,7 @@ export function buildHarnessPromptHook(
   const prompt = [
     `You are enforcing the Harness hook "${hookName}" (source: .harness/hooks/${hookName}.md).`,
     'Apply this checklist/policy to the current agent step. If the hook blocks and requirements are not met, ask the user or stop before proceeding.',
+    ...(opts?.scope ? [opts.scope] : []),
     '',
     trimmed,
     '',
@@ -85,10 +94,13 @@ export function buildHarnessHooksFromRegistry(
     const body = bodies.get(hook.name)
     if (!mappings?.length || !body) continue
 
-    for (const { event, matcher, failClosed } of mappings) {
+    for (const { event, matcher, failClosed, scope } of mappings) {
       const def = buildHarnessPromptHook(hook.name, body, {
         matcher,
-        failClosed: failClosed ?? hook.blocks,
+        scope,
+        // `blocks` é a política do texto, não licença para travar o Cursor se o
+        // modelo do hook falhar ou demorar: failClosed só por pedido explícito
+        failClosed: failClosed ?? hook.fail_closed === true,
       })
       if (!result.hooks[event]) result.hooks[event] = []
       result.hooks[event].push(def)

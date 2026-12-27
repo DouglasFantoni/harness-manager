@@ -192,6 +192,8 @@ export interface HookMeta {
   file: string
   triggers: string
   blocks: boolean
+  /** Cursor: bloquear também quando o próprio hook falha ou estoura o tempo. */
+  fail_closed?: boolean
   weight: number
   always_load: boolean
 }
