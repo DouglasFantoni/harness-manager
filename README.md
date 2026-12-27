@@ -214,7 +214,7 @@ harness prompt memory-summarize # condensa memory quando crescer demais
 
 ### Hooks do Cursor
 
-Os hooks gerados não usam `failClosed`: se o hook falhar ou estourar o tempo, o Cursor segue em frente. Uma resposta negativa do próprio hook continua valendo. Para bloquear também nas falhas, ponha `"fail_closed": true` no hook em `.harness/hooks/index.json` e rode `harness sync`.
+Os hooks gerados não usam `failClosed`: se o hook falhar ou estourar o tempo, o Cursor segue em frente. Uma resposta negativa do próprio hook continua valendo e, em `preToolUse` (`on-skill-load`), uma resposta inválida também bloqueia. Para bloquear também nas falhas, ponha `"fail_closed": true` no hook em `.harness/hooks/index.json` e rode `harness sync`.
 
 ### Links e permissões
 
