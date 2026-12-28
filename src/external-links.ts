@@ -1,4 +1,4 @@
-import { lstat, readdir } from 'fs/promises'
+import { lstat, readdir, realpath, stat } from 'fs/promises'
 import { relative, resolve } from 'path'
 import { escapesProject, toPosix } from './safe-write.js'
 import type { Registry } from './types.js'
@@ -11,6 +11,7 @@ const EMBEDDED = [
   '.harness/core/glossary.md',
   '.harness/commands',
   '.harness/hooks',
+  '.harness/project-details.json',
 ]
 
 /**
@@ -25,6 +26,9 @@ export async function findExternalSources(
   // link quebrado ou em laço não entra em nenhum gerado
   const escapes = (path: string) => escapesProject(path, root).catch(() => false)
 
+  const visited = new Set<string>()
+  const realRoot = await realpath(root)
+
   async function walk(path: string): Promise<void> {
     const st = await lstat(path).catch(() => null)
     if (!st) return
@@ -32,9 +36,16 @@ export async function findExternalSources(
       found.add(toPosix(relative(root, path)))
       return
     }
-    // links para dentro do projeto não são percorridos (evita laços)
-    if (!st.isDirectory()) return
-    for (const name of await readdir(path)) await walk(resolve(path, name))
+    // o sync lê através de links internos, então eles também são percorridos
+    if (!(await stat(path).catch(() => null))?.isDirectory()) return
+    const real = await realpath(path).catch(() => null)
+    // cada pasta uma vez (laços); um link para a raiz não leva a varrer o projeto todo
+    if (!real || visited.has(real) || real === realRoot) return
+    visited.add(real)
+    // pasta sem permissão (ex.: volume de outro usuário) é pulada: o sync não a lê
+    for (const name of await readdir(path).catch(() => [])) {
+      if (name !== 'node_modules' && name !== '.git') await walk(resolve(path, name))
+    }
   }
 
   for (const source of EMBEDDED) await walk(resolve(root, source))

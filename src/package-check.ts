@@ -10,11 +10,22 @@ export const PACKAGE_NAME = 'kit-harness'
  * outra pessoa. O nome deste projeto é `kit-harness` e nunca entra nesta lista.
  */
 const THIRD_PARTY_NAMES = ['@ai-harness/cli', '@ai-harness/sync']
-const SAFE_PREFIXES = ['file:', 'link:', 'workspace:', 'portal:', 'github:DouglasFantoni/']
+const SAFE_PREFIXES = ['file:', 'link:', 'workspace:', 'portal:']
+/** Caminho local (Unix ou Windows). */
+const LOCAL_PATH = /^(\.{1,2}[\\/]|~?[\\/]|[A-Za-z]:[\\/])/
+/** Este repositório no GitHub, por atalho, URL ou ssh (o GitHub não diferencia maiúsculas). */
+const OWN_REPO = /^((github:)?|(git\+)?(https?|ssh|git):\/\/([^/]*@)?github\.com[:/]|git@github\.com:)douglasfantoni\//i
+
+/** A origem declarada é o código, não o registry? */
+const isTrustedSource = (version: string) =>
+  SAFE_PREFIXES.some(p => version.startsWith(p)) || LOCAL_PATH.test(version) || OWN_REPO.test(version)
+// PACKAGE_NAME entra nas listas só enquanto não for publicado: até lá, quem
+// registrar o nome no npm entrega o próprio código. Tirar ao publicar.
+const UNTRUSTED_NAMES = [...THIRD_PARTY_NAMES, PACKAGE_NAME]
 // optionalDependencies também são instaladas sem ninguém pedir
 const FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies']
 
-export async function findThirdPartyHarnessDep(root: string): Promise<string[]> {
+export async function findThirdPartyHarnessDep(root: string, names = UNTRUSTED_NAMES): Promise<string[]> {
   let pkg: Record<string, Record<string, string> | undefined>
   try {
     pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf-8'))
@@ -23,34 +34,63 @@ export async function findThirdPartyHarnessDep(root: string): Promise<string[]> 
   }
   const found: string[] = []
   for (const field of FIELDS) {
-    for (const name of THIRD_PARTY_NAMES) {
+    for (const name of names) {
       const version = pkg?.[field]?.[name]
       if (typeof version !== 'string') continue
-      if (SAFE_PREFIXES.some(p => version.startsWith(p))) continue
-      if (version.includes('github.com/DouglasFantoni/')) continue
+      if (isTrustedSource(version)) continue
       found.push(`${name}@${version} (${field})`)
     }
   }
   return found
 }
 
-// PACKAGE_NAME entra na lista só enquanto não for publicado: até lá, quem
-// registrar o nome no npm entrega o próprio código. Tirar ao publicar.
 const REMOTE_RUN = new RegExp(
   String.raw`\b(npx|bunx|pnpx|npm exec|npm x|bun x|(?:pnpm|yarn) dlx)\s+((?:-\S+\s+)*)["']?` +
   String.raw`(?:@ai-harness\/(?:cli|sync)|harness|harness-manager|${PACKAGE_NAME})(?=$|[\s@;&|"'])`,
   'g',
 )
 
+const MANAGERS = ['npm', 'pnpm', 'yarn', 'bun']
+/** Flags cujo valor é uma pasta ou um workspace, não um pacote. */
+const FLAGS_WITH_VALUE = ['-w', '--workspace', '--prefix', '--filter', '-F', '-C', '--dir', '--cwd']
+
+/** Pacote pelo nome no registry (com ou sem versão); caminho, .tgz e git do projeto ficam de fora. */
+function isRegistrySpec(spec: string): boolean {
+  return UNTRUSTED_NAMES.some(name =>
+    spec === name || (spec.startsWith(`${name}@`) && !isTrustedSource(spec.slice(name.length + 1))))
+}
+
+/** Algum `install`/`add` de um gerenciador de pacotes pede um dos nomes ao registry? */
+function installsFromRegistry(command: string): boolean {
+  const lines = command.split('\n')
+    // o nome de um step e os comentários não são executados
+    .filter(line => !/^\s*(?:-\s+)?name:/.test(line))
+    .map(line => line.replace(/(^|\s)#.*/, '$1'))
+  return lines.flatMap(line => line.split(/[;&|()>]/)).some(part => {
+    if (/^\s*(?:-\s+)?(?:run:\s*|RUN\s+)?(?:echo|printf)\b/.test(part)) return false
+    // aspas, vírgulas e colchetes somem: vale também para a forma RUN ["npm", "install", …]
+    const tokens = part.split(/[\s"',[\]]+/).filter(Boolean)
+    const start = tokens.findIndex(t => MANAGERS.includes(t))
+    if (start < 0) return false
+    const words = tokens.slice(start + 1).filter((t, i, all) =>
+      !t.startsWith('-') && !FLAGS_WITH_VALUE.includes(all[i - 1]))
+    if (words[0] === 'global') words.shift()
+    else if (words[0] === 'workspace') words.splice(0, 2)
+    return ['i', 'install', 'add'].includes(words[0]) && words.slice(1).some(isRegistrySpec)
+  })
+}
+
 /**
  * O comando baixa do registry algo que não é este projeto? Com `localInstall` (o projeto
  * declara o harness), só os que ignoram a instalação local (`dlx`) contam.
+ * Instalar pelo nome baixa sempre.
  */
 export function runsThirdPartyHarness(command: string, localInstall = false): boolean {
   // citar o comando num `echo` não o executa
   const executed = command.split(/&&|\|\||[;|]/)
     .filter(part => !/^\s*(?:-\s+)?(?:run:\s*|RUN\s+)?(?:echo|printf)\b/.test(part))
     .join('\n')
+  if (installsFromRegistry(command)) return true
   return [...executed.matchAll(REMOTE_RUN)].some(([, runner, flags]) => {
     if (/(^|\s)--(no|no-install|offline)\s/.test(flags)) return false
     return !localInstall || runner.endsWith('dlx') || runner === 'pnpx'
@@ -66,12 +106,14 @@ async function declaredNames(root: string): Promise<string[]> {
 async function hasOldNameFromSource(root: string): Promise<boolean> {
   const declared = await declaredNames(root)
   return THIRD_PARTY_NAMES.some(n => declared.includes(n)) &&
-    (await findThirdPartyHarnessDep(root)).length === 0
+    (await findThirdPartyHarnessDep(root, THIRD_PARTY_NAMES)).length === 0
 }
 
-/** O projeto declara este pacote: o comando `harness` local é o nosso. */
+/** O projeto declara este pacote a partir do código: o comando `harness` local é o nosso. */
 export async function hasLocalHarness(root: string): Promise<boolean> {
-  return (await declaredNames(root)).includes(PACKAGE_NAME) || hasOldNameFromSource(root)
+  const ours = (await declaredNames(root)).includes(PACKAGE_NAME) &&
+    (await findThirdPartyHarnessDep(root, [PACKAGE_NAME])).length === 0
+  return ours || hasOldNameFromSource(root)
 }
 
 /** Pacotes de terceiro já presentes em node_modules. */
@@ -93,7 +135,7 @@ export async function warnThirdPartyHarnessDep(root: string): Promise<void> {
   if (!found.length) return
   console.warn(
     `⚠️  package.json: ${found.join(', ')} vem do npm e é um pacote de TERCEIRO, não este projeto ` +
-    `(que se chama "${PACKAGE_NAME}").\n` +
+    `("${PACKAGE_NAME}", ainda não publicado no npm).\n` +
     '   Remova a dependência antes do próximo install (instruções no README, seção Instalação).\n',
   )
 }

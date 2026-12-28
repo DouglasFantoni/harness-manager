@@ -115,7 +115,7 @@ export async function checkDependencies(root: string, workspaces: string[] = [])
     ...whenAny(declared, {
       id: 'third-party-package',
       severity: 'error',
-      message: 'Dependência do npm com o nome do harness: é um pacote de TERCEIRO, não este projeto',
+      message: 'Dependência do npm com o nome do harness: o que vem do registry é de TERCEIRO, não este projeto',
       fix: 'Remova a linha antes do próximo install e instale o `kit-harness` a partir do código (README, seção Instalação; ainda não está no npm)',
     }),
     ...whenAny(installed, {
@@ -127,8 +127,8 @@ export async function checkDependencies(root: string, workspaces: string[] = [])
     ...whenAny(commands, {
       id: 'third-party-npx',
       severity: 'error',
-      message: 'Comando que baixa do npm um pacote que não é este projeto quando o harness não está instalado',
-      fix: 'Troque por `harness <comando>`, com o `kit-harness` instalado a partir do código (ainda não está no npm; não use npx)',
+      message: 'Comando que baixa do npm um pacote que não é este projeto',
+      fix: 'Instale o `kit-harness` a partir do código e rode `harness <comando>` (ainda não está no npm; não use npx nem instale pelo nome)',
     }),
   ]
 }
@@ -529,7 +529,7 @@ async function oldCopyLeftovers(
   if (isInside(source, real)) return []
   // skills.source pode ser uma das pastas conferidas: é a fonte, não uma cópia
   const own = await resolveReal(resolve(root, skillsSource))
-  if (isInside(own, real) || isInside(real, own)) return []
+  if (isInside(own, real)) return []
   if (!(await read(resolve(target, '_index.md')))?.startsWith('# Skills Registry')) return []
 
   const index = await read(resolve(target, 'index.json'))
@@ -547,9 +547,18 @@ async function oldCopyLeftovers(
   const found: string[] = []
   for (const name of new Set(['_index.md', 'index.json', '_template', '_harness', ...stale])) {
     const path = resolve(target, name)
-    if (await exists(path) && ![...owned].some(o => isInside(path, o))) found.push(path)
+    if (!(await exists(path)) || [...owned].some(o => isInside(path, o))) continue
+    // a fonte pode estar dentro da pasta: o que se cruza com ela não é sobra
+    if (!(await overlaps(path, own))) found.push(path)
   }
   return found
+}
+
+/** O caminho (seguindo links) é a fonte das skills, está nela ou a contém. */
+async function overlaps(path: string, source: string): Promise<boolean> {
+  // link em laço: na dúvida conta como fonte, para nunca sugerir apagá-la
+  const real = await resolveReal(path).catch(() => null)
+  return real === null || isInside(source, real) || isInside(real, source)
 }
 
 export async function checkLeftovers(
@@ -561,12 +570,15 @@ export async function checkLeftovers(
   const rel = (p: string) => toPosix(relative(root, p))
   const active = new Set(plan.results.map(r => r.path))
   const linked = plan.links.map(l => l.target)
+  const skillsSource = config.skills?.source ?? '.harness/skills'
+  const own = await resolveReal(resolve(root, skillsSource))
   const orphans: string[] = []
   for (const path of owned) {
     // dentro de .harness/ o init também registra índices do scaffold, que são fonte
     if (isInside(resolve(root, '.harness'), path)) continue
     if (active.has(path) || linked.some(dir => isInside(dir, path))) continue
-    if (await exists(path)) orphans.push(rel(path))
+    // o que foi gerado e hoje está dentro da skills.source é fonte
+    if (await exists(path) && !isInside(own, await resolveReal(path))) orphans.push(rel(path))
   }
 
   const leftovers: string[] = []
@@ -610,12 +622,19 @@ export async function checkLeftovers(
     // só a pasta padrão é com certeza do harness; a registrada já saiu em orphan-generated
     const path = resolve(root, mirror.default)
     if (!(await exists(path)) || isInside(source, await resolveReal(path))) continue
-    if (![...owned].some(o => isInside(path, o))) leftovers.push(rel(path))
+    if ([...owned].some(o => isInside(path, o)) || isInside(own, await resolveReal(path))) continue
+    if (!(await overlaps(path, own))) leftovers.push(rel(path))
+    else {
+      // a fonte está dentro do espelho: só o que está ao lado dela é sobra
+      for (const e of await list(path)) {
+        const child = resolve(path, e.name)
+        if (!(await overlaps(child, own))) leftovers.push(rel(child))
+      }
+    }
   }
 
   if (await exists(resolve(root, '.harness/skills/_harness'))) leftovers.push('.harness/skills/_harness')
 
-  const skillsSource = config.skills?.source ?? '.harness/skills'
   const targets = new Set([...DEFAULT_SKILL_FOLDERS, ...(config.skills?.targets ?? [])].map(t => resolve(root, t)))
   for (const target of targets) {
     leftovers.push(...(await oldCopyLeftovers(root, target, source, skillsSource, owned)).map(rel))
@@ -638,7 +657,7 @@ export async function checkLeftovers(
       id: 'legacy-leftover',
       severity: 'warning',
       message: 'Sobras de versões antigas que o sync não atualiza nem remove',
-      fix: 'Rode harness sync antes (atualiza as skills copiadas), confira se não há nada seu e apague',
+      fix: 'Confira se não há nada seu e apague; em pasta de skills.targets, rode harness sync antes (atualiza as skills copiadas)',
     }),
   ]
 }

@@ -46,12 +46,74 @@ describe('pacote de terceiro', () => {
     expect(runsThirdPartyHarness('pnpm dlx harness', true)).toBe(true)
   })
 
-  it('o nome deste pacote não é tratado como terceiro; os antigos continuam sendo', async () => {
+  it('kit-harness por versão do registry é acusado enquanto não há publicação', async () => {
+    const found = async (version: string) => {
+      await writeFile(join(root, 'package.json'), JSON.stringify({ devDependencies: { 'kit-harness': version } }))
+      return [await findThirdPartyHarnessDep(root), await hasLocalHarness(root)]
+    }
+    for (const bad of ['^1.0.0', 'latest', '*', 'npm:outro@1', 'github:alguem/kit-harness']) {
+      expect(await found(bad), bad).toEqual([[`kit-harness@${bad} (devDependencies)`], false])
+    }
+    for (const ok of [
+      'file:../kit-harness-1.0.0.tgz', 'link:../harness', 'workspace:*', '../harness',
+      'github:DouglasFantoni/harness-manager', 'DouglasFantoni/harness-manager#main',
+      'git+https://github.com/DouglasFantoni/harness-manager.git',
+      'git+ssh://git@github.com:DouglasFantoni/harness-manager.git', 'git@github.com:DouglasFantoni/harness-manager.git',
+      'github:douglasfantoni/harness-manager', 'C:/dl/kit.tgz', 'C:\\dl\\kit.tgz', '..\\kit.tgz',
+    ]) {
+      expect(await found(ok), ok).toEqual([[], true])
+    }
+  })
+
+  it('dependência do kit-harness não faz os nomes antigos vindos do código parecerem de terceiro', async () => {
     await writeFile(join(root, 'package.json'), JSON.stringify({
-      devDependencies: { 'kit-harness': '^1.0.0' },
-      optionalDependencies: { '@ai-harness/sync': '1.x' },
+      devDependencies: { 'kit-harness': '^1.0.0', '@ai-harness/cli': 'file:../x.tgz' },
     }))
-    expect(await findThirdPartyHarnessDep(root)).toEqual(['@ai-harness/sync@1.x (optionalDependencies)'])
+    expect(await hasLocalHarness(root)).toBe(true)
+  })
+
+  it('não confunde nome de step, comentário, workspace ou o próprio repositório com instalação', () => {
+    const i = `npm ${'install'}`
+    for (const command of [
+      `- name: ${i} and test kit-harness\n  run: npm ci`,
+      `npm ci # ${i} do kit-harness`,
+      `${i} ./kit-harness-1.0.0.tgz # instala o kit-harness`,
+      `${i} lodash -w kit-harness`,
+      `${i} lodash --workspace kit-harness`,
+      `${i} kit-harness@git+https://github.com/DouglasFantoni/harness-manager.git`,
+      `${i} -g kit-harness@https://github.com/DouglasFantoni/harness-manager/archive/main.tar.gz`,
+    ]) {
+      expect(runsThirdPartyHarness(command, true), command).toBe(false)
+    }
+  })
+
+  it('acusa instalação em workspace, subshell, redirecionamento e forma exec do Docker', () => {
+    const add = 'add'
+    for (const command of [
+      `yarn workspace web ${add} kit-harness`, `pnpm --filter web ${add} kit-harness`,
+      `npm --prefix app ${'install'} kit-harness`, `(npm i -g kit-harness)`, `npm i -g kit-harness>/dev/null`,
+      `RUN ["npm","${'install'}","-g","kit-harness"]`, `run: npm i -g kit-harness # ferramenta`,
+    ]) {
+      expect(runsThirdPartyHarness(command, true), command).toBe(true)
+    }
+  })
+
+  it('acusa instalar pelo nome no registry, não por arquivo ou pasta', () => {
+    const install = (command: string) => runsThirdPartyHarness(command, true)
+    for (const [manager, rest] of [
+      ['npm install', '-g kit-harness'], ['npm i', '-D eslint kit-harness@latest'], ['npm -g add', 'kit-harness'],
+      ['pnpm add', '"kit-harness@^1"'], ['yarn global add', 'kit-harness'], ['bun add', '-g @ai-harness/cli'],
+    ]) {
+      expect(install(`${manager} ${rest}`), `${manager} ${rest}`).toBe(true)
+      expect(install(`cd app && ${manager} ${rest}; harness sync`)).toBe(true)
+    }
+    for (const rest of [
+      '-g ./kit-harness-1.0.0.tgz', '-g kit-harness-1.0.0.tgz', '../kit-harness', 'kit-harness-outro',
+      'kit-harness@file:../x.tgz', 'eslint && harness sync',
+    ]) {
+      expect(install(`npm ${'install'} ${rest}`), rest).toBe(false)
+    }
+    expect(install(`echo "npm ${'install'} -g kit-harness"`)).toBe(false)
   })
 
   it('o pacote se chama kit-harness e expõe os dois binários', async () => {

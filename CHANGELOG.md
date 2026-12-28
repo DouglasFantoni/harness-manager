@@ -9,6 +9,11 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+### Corrigido
+- `doctor`: cópia antiga numa pasta que contém a `skills.source` volta a ser apontada; a fonte na pasta de um espelho inativo não é mais acusada de sobra
+- `doctor`: acusa a instalação global do `kit-harness` pelo nome e a dependência `kit-harness` por versão do registry, enquanto o pacote não é publicado
+- `external-source`: avisa de links para fora alcançados por um link interno e do `project-details.json` linkado para fora
+
 ### Adicionado
 - Frontmatter `name`/`description` nas skills do scaffold e da registry (1.0.1). Opcional: skills sem ele continuam funcionando e nenhum `SKILL.md` existente é alterado pelo `sync`. O espelho do Cursor usa a `description` da skill e não repete o frontmatter
 - `doctor`: avisa quando um `token_env` é ignorado por causa do nome.
