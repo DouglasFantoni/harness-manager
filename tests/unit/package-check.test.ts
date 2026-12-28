@@ -58,6 +58,8 @@ describe('pacote de terceiro', () => {
       'file:../kit-harness-1.0.0.tgz', 'link:../harness', 'workspace:*', '../harness',
       'github:DouglasFantoni/harness-manager', 'DouglasFantoni/harness-manager#main',
       'git+https://github.com/DouglasFantoni/harness-manager.git',
+      'git+ssh://git@github.com:DouglasFantoni/harness-manager.git', 'git@github.com:DouglasFantoni/harness-manager.git',
+      'github:douglasfantoni/harness-manager', 'C:/dl/kit.tgz', 'C:\\dl\\kit.tgz', '..\\kit.tgz',
     ]) {
       expect(await found(ok), ok).toEqual([[], true])
     }
@@ -68,6 +70,32 @@ describe('pacote de terceiro', () => {
       devDependencies: { 'kit-harness': '^1.0.0', '@ai-harness/cli': 'file:../x.tgz' },
     }))
     expect(await hasLocalHarness(root)).toBe(true)
+  })
+
+  it('não confunde nome de step, comentário, workspace ou o próprio repositório com instalação', () => {
+    const i = `npm ${'install'}`
+    for (const command of [
+      `- name: ${i} and test kit-harness\n  run: npm ci`,
+      `npm ci # ${i} do kit-harness`,
+      `${i} ./kit-harness-1.0.0.tgz # instala o kit-harness`,
+      `${i} lodash -w kit-harness`,
+      `${i} lodash --workspace kit-harness`,
+      `${i} kit-harness@git+https://github.com/DouglasFantoni/harness-manager.git`,
+      `${i} -g kit-harness@https://github.com/DouglasFantoni/harness-manager/archive/main.tar.gz`,
+    ]) {
+      expect(runsThirdPartyHarness(command, true), command).toBe(false)
+    }
+  })
+
+  it('acusa instalação em workspace, subshell, redirecionamento e forma exec do Docker', () => {
+    const add = 'add'
+    for (const command of [
+      `yarn workspace web ${add} kit-harness`, `pnpm --filter web ${add} kit-harness`,
+      `npm --prefix app ${'install'} kit-harness`, `(npm i -g kit-harness)`, `npm i -g kit-harness>/dev/null`,
+      `RUN ["npm","${'install'}","-g","kit-harness"]`, `run: npm i -g kit-harness # ferramenta`,
+    ]) {
+      expect(runsThirdPartyHarness(command, true), command).toBe(true)
+    }
   })
 
   it('acusa instalar pelo nome no registry, não por arquivo ou pasta', () => {

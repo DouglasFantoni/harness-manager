@@ -556,8 +556,9 @@ async function oldCopyLeftovers(
 
 /** O caminho (seguindo links) é a fonte das skills, está nela ou a contém. */
 async function overlaps(path: string, source: string): Promise<boolean> {
-  const real = await resolveReal(path)
-  return isInside(source, real) || isInside(real, source)
+  // link em laço: na dúvida conta como fonte, para nunca sugerir apagá-la
+  const real = await resolveReal(path).catch(() => null)
+  return real === null || isInside(source, real) || isInside(real, source)
 }
 
 export async function checkLeftovers(
@@ -569,12 +570,15 @@ export async function checkLeftovers(
   const rel = (p: string) => toPosix(relative(root, p))
   const active = new Set(plan.results.map(r => r.path))
   const linked = plan.links.map(l => l.target)
+  const skillsSource = config.skills?.source ?? '.harness/skills'
+  const own = await resolveReal(resolve(root, skillsSource))
   const orphans: string[] = []
   for (const path of owned) {
     // dentro de .harness/ o init também registra índices do scaffold, que são fonte
     if (isInside(resolve(root, '.harness'), path)) continue
     if (active.has(path) || linked.some(dir => isInside(dir, path))) continue
-    if (await exists(path)) orphans.push(rel(path))
+    // o que foi gerado e hoje está dentro da skills.source é fonte
+    if (await exists(path) && !isInside(own, await resolveReal(path))) orphans.push(rel(path))
   }
 
   const leftovers: string[] = []
@@ -609,8 +613,6 @@ export async function checkLeftovers(
     },
   ]
   const source = resolve(await resolveReal(root), '.harness')
-  const skillsSource = config.skills?.source ?? '.harness/skills'
-  const own = await resolveReal(resolve(root, skillsSource))
   for (const mirror of mirrors) {
     if (mirror.active) {
       const problem = await mirrorRootProblem(root, mirror.path, { quiet: true })
@@ -655,7 +657,7 @@ export async function checkLeftovers(
       id: 'legacy-leftover',
       severity: 'warning',
       message: 'Sobras de versões antigas que o sync não atualiza nem remove',
-      fix: 'Rode harness sync antes (atualiza as skills copiadas), confira se não há nada seu e apague',
+      fix: 'Confira se não há nada seu e apague; em pasta de skills.targets, rode harness sync antes (atualiza as skills copiadas)',
     }),
   ]
 }

@@ -38,11 +38,12 @@ export async function findExternalSources(
     }
     // o sync lê através de links internos, então eles também são percorridos
     if (!(await stat(path).catch(() => null))?.isDirectory()) return
-    const real = await realpath(path)
+    const real = await realpath(path).catch(() => null)
     // cada pasta uma vez (laços); um link para a raiz não leva a varrer o projeto todo
-    if (visited.has(real) || real === realRoot) return
+    if (!real || visited.has(real) || real === realRoot) return
     visited.add(real)
-    for (const name of await readdir(path)) {
+    // pasta sem permissão (ex.: volume de outro usuário) é pulada: o sync não a lê
+    for (const name of await readdir(path).catch(() => [])) {
       if (name !== 'node_modules' && name !== '.git') await walk(resolve(path, name))
     }
   }

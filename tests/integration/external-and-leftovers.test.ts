@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -66,6 +66,23 @@ describe('fontes que são links para fora do projeto', () => {
     await linkDir(at('docs/rules'), at('.harness/core/rules'))
     expect(await finding('external-source')).toBeUndefined()
   })
+
+  // chmod não restringe leitura no Windows nem para o root
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'pasta sem permissão atrás de link interno não derruba o sync',
+    async () => {
+      await mkdir(at('docs/rules/data'), { recursive: true })
+      await linkDir(at('docs/rules'), at('.harness/core/rules'))
+      await chmod(at('docs/rules/data'), 0o000)
+      try {
+        await sync()
+        expect(await finding('sync-fails')).toBeUndefined()
+        expect(await finding('check-failed')).toBeUndefined()
+      } finally {
+        await chmod(at('docs/rules/data'), 0o755)
+      }
+    },
+  )
 
   it.skipIf(process.platform === 'win32')('project-details.json linkado para fora é avisado', async () => {
     const path = at('.harness/project-details.json')
@@ -181,6 +198,34 @@ describe('sobras da cópia antiga da pasta de skills', () => {
     await put('.cursor/skills/_harness/team/atual/SKILL.md', 'atual\n')
     await put('.cursor/skills/_harness/velha/SKILL.md', 'velha\n')
     expect((await finding('legacy-leftover'))?.paths).toEqual(['.cursor/skills/_harness/velha'])
+  })
+
+  it('link em laço ao lado da fonte no espelho não derruba a checagem', async () => {
+    await configure(c => {
+      c.skills = { source: '.cursor/skills/_harness/team', targets: ['.claude/skills'] }
+      c.tools.cursor = { ...c.tools.cursor, enabled: false }
+    })
+    await put('.cursor/skills/_harness/team/atual/SKILL.md', 'atual\n')
+    await put('.cursor/skills/_harness/velha/SKILL.md', 'velha\n')
+    await linkDir(at('.cursor/skills/_harness/loop'), at('.cursor/skills/_harness/loop'))
+
+    expect(await finding('check-failed')).toBeUndefined()
+    expect((await finding('legacy-leftover'))?.paths).toEqual(['.cursor/skills/_harness/velha'])
+  })
+
+  it('o que foi gerado e hoje está na skills.source não é órfão', async () => {
+    await sync()
+    await configure(c => {
+      delete c.skills
+      c.tools.cursor = { ...c.tools.cursor, enabled: true }
+    })
+    await sync()
+    await configure(c => {
+      c.skills = { source: '.cursor/skills/_harness/skills', targets: ['.claude/skills'] }
+      c.tools.cursor = { ...c.tools.cursor, enabled: false }
+    })
+    const orphans = (await finding('orphan-generated'))?.paths ?? []
+    expect(orphans.filter(p => p.startsWith('.cursor/skills/_harness/skills/'))).toEqual([])
   })
 
   it('pasta só com skills suas não é sobra', async () => {

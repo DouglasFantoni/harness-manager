@@ -10,7 +10,15 @@ export const PACKAGE_NAME = 'kit-harness'
  * outra pessoa. O nome deste projeto é `kit-harness` e nunca entra nesta lista.
  */
 const THIRD_PARTY_NAMES = ['@ai-harness/cli', '@ai-harness/sync']
-const SAFE_PREFIXES = ['file:', 'link:', 'workspace:', 'portal:', 'github:DouglasFantoni/', 'DouglasFantoni/', './', '../', '/']
+const SAFE_PREFIXES = ['file:', 'link:', 'workspace:', 'portal:']
+/** Caminho local (Unix ou Windows). */
+const LOCAL_PATH = /^(\.{1,2}[\\/]|~?[\\/]|[A-Za-z]:[\\/])/
+/** Este repositório no GitHub, por atalho, URL ou ssh (o GitHub não diferencia maiúsculas). */
+const OWN_REPO = /^((github:)?|(git\+)?(https?|ssh|git):\/\/([^/]*@)?github\.com[:/]|git@github\.com:)douglasfantoni\//i
+
+/** A origem declarada é o código, não o registry? */
+const isTrustedSource = (version: string) =>
+  SAFE_PREFIXES.some(p => version.startsWith(p)) || LOCAL_PATH.test(version) || OWN_REPO.test(version)
 // PACKAGE_NAME entra nas listas só enquanto não for publicado: até lá, quem
 // registrar o nome no npm entrega o próprio código. Tirar ao publicar.
 const UNTRUSTED_NAMES = [...THIRD_PARTY_NAMES, PACKAGE_NAME]
@@ -29,8 +37,7 @@ export async function findThirdPartyHarnessDep(root: string, names = UNTRUSTED_N
     for (const name of names) {
       const version = pkg?.[field]?.[name]
       if (typeof version !== 'string') continue
-      if (SAFE_PREFIXES.some(p => version.startsWith(p))) continue
-      if (version.includes('github.com/DouglasFantoni/')) continue
+      if (isTrustedSource(version)) continue
       found.push(`${name}@${version} (${field})`)
     }
   }
@@ -43,14 +50,34 @@ const REMOTE_RUN = new RegExp(
   'g',
 )
 
-const INSTALL = /\b(?:npm\s+(?:-\S+\s+)*(?:i|install|add)|pnpm\s+(?:-\S+\s+)*(?:i|install|add)|yarn\s+(?:global\s+)?add|bun\s+(?:i|install|add))\s+(.*)/
+const MANAGERS = ['npm', 'pnpm', 'yarn', 'bun']
+/** Flags cujo valor é uma pasta ou um workspace, não um pacote. */
+const FLAGS_WITH_VALUE = ['-w', '--workspace', '--prefix', '--filter', '-F', '-C', '--dir', '--cwd']
 
 /** Pacote pelo nome no registry (com ou sem versão); caminho, .tgz e git do projeto ficam de fora. */
-function isRegistrySpec(argument: string): boolean {
-  const spec = argument.replace(/^["']|["',\]]+$/g, '')
+function isRegistrySpec(spec: string): boolean {
   return UNTRUSTED_NAMES.some(name =>
-    spec === name ||
-    (spec.startsWith(`${name}@`) && !SAFE_PREFIXES.some(p => spec.slice(name.length + 1).startsWith(p))))
+    spec === name || (spec.startsWith(`${name}@`) && !isTrustedSource(spec.slice(name.length + 1))))
+}
+
+/** Algum `install`/`add` de um gerenciador de pacotes pede um dos nomes ao registry? */
+function installsFromRegistry(command: string): boolean {
+  const lines = command.split('\n')
+    // o nome de um step e os comentários não são executados
+    .filter(line => !/^\s*(?:-\s+)?name:/.test(line))
+    .map(line => line.replace(/(^|\s)#.*/, '$1'))
+  return lines.flatMap(line => line.split(/[;&|()>]/)).some(part => {
+    if (/^\s*(?:-\s+)?(?:run:\s*|RUN\s+)?(?:echo|printf)\b/.test(part)) return false
+    // aspas, vírgulas e colchetes somem: vale também para a forma RUN ["npm", "install", …]
+    const tokens = part.split(/[\s"',[\]]+/).filter(Boolean)
+    const start = tokens.findIndex(t => MANAGERS.includes(t))
+    if (start < 0) return false
+    const words = tokens.slice(start + 1).filter((t, i, all) =>
+      !t.startsWith('-') && !FLAGS_WITH_VALUE.includes(all[i - 1]))
+    if (words[0] === 'global') words.shift()
+    else if (words[0] === 'workspace') words.splice(0, 2)
+    return ['i', 'install', 'add'].includes(words[0]) && words.slice(1).some(isRegistrySpec)
+  })
 }
 
 /**
@@ -63,8 +90,7 @@ export function runsThirdPartyHarness(command: string, localInstall = false): bo
   const executed = command.split(/&&|\|\||[;|]/)
     .filter(part => !/^\s*(?:-\s+)?(?:run:\s*|RUN\s+)?(?:echo|printf)\b/.test(part))
     .join('\n')
-  const installs = executed.split('\n').some(part => INSTALL.exec(part)?.[1].split(/\s+/).some(isRegistrySpec))
-  if (installs) return true
+  if (installsFromRegistry(command)) return true
   return [...executed.matchAll(REMOTE_RUN)].some(([, runner, flags]) => {
     if (/(^|\s)--(no|no-install|offline)\s/.test(flags)) return false
     return !localInstall || runner.endsWith('dlx') || runner === 'pnpx'
