@@ -4,7 +4,7 @@ import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runInit } from '../../src/commands/init.js'
-import { findThirdPartyHarnessDep, hasLocalHarness, PACKAGE_NAME, runsThirdPartyHarness } from '../../src/package-check.js'
+import { findThirdPartyHarnessDep, warnThirdPartyHarnessDep, hasLocalHarness, PACKAGE_NAME, runsThirdPartyHarness } from '../../src/package-check.js'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..')
 let root: string
@@ -52,7 +52,7 @@ describe('pacote de terceiro', () => {
       return [await findThirdPartyHarnessDep(root), await hasLocalHarness(root)]
     }
     for (const ok of [
-      '^1.0.0', '~1.0', '>=1 <2', 'latest', '*', 'npm:kit-harness@^1',
+      'catalog:', '^1.0.0', '~1.0', '>=1 <2', 'latest', '*', 'npm:kit-harness@^1',
       'file:../kit-harness-1.0.0.tgz', 'link:../harness', 'workspace:*', '../harness',
       'github:DouglasFantoni/harness-manager', 'DouglasFantoni/harness-manager#main',
       'git+https://github.com/DouglasFantoni/harness-manager.git',
@@ -156,6 +156,27 @@ describe('pacote de terceiro', () => {
     await writeFile(join(root, 'package.json'), original)
     await runInit([])
     expect(await readFile(join(root, 'package.json'), 'utf-8')).toBe(original)
+  })
+
+  it('acusa nome de terceiro passado por -p ou --package', () => {
+    for (const rest of [
+      '--package=harness kit-harness sync', '--package=@ai-harness/cli kit-harness', '-p harness-manager x',
+      '-y -p ./a.tgz --package @ai-harness/sync@latest x',
+    ]) {
+      expect(runsThirdPartyHarness(`npx ${rest}`), rest).toBe(true)
+    }
+    for (const rest of ['tsc -p harness', '--package=harness-outro x', '--no -p harness x']) {
+      expect(runsThirdPartyHarness(`npx ${rest}`), rest).toBe(false)
+    }
+  })
+
+  it('o aviso no console cita o comando de instalação', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await setPkg('latest')
+    await warnThirdPartyHarnessDep(root)
+    expect(warn.mock.calls.join('')).toContain('`npm install -D kit-harness`')
+    expect(warn.mock.calls.join('')).not.toContain('${')
+    warn.mockRestore()
   })
 
   it('não acusa o kit-harness publicado', () => {

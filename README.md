@@ -55,7 +55,7 @@ git clone https://github.com/DouglasFantoni/harness-manager.git
 cd harness-manager
 npm ci
 npm pack                                  # compila e gera kit-harness-<versão>.tgz
-npm install -g ./kit-harness-1.0.0.tgz
+npm install -g ./kit-harness-*.tgz
 ```
 
 ---

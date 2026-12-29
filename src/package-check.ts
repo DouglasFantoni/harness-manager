@@ -43,9 +43,13 @@ export async function findThirdPartyHarnessDep(root: string, names = THIRD_PARTY
   return found
 }
 
-const REMOTE_RUN = new RegExp(
-  String.raw`\b(npx|bunx|pnpx|npm exec|npm x|bun x|(?:pnpm|yarn) dlx)\s+((?:-\S+\s+)*)["']?` +
-  String.raw`(?:@ai-harness\/(?:cli|sync)|harness|harness-manager)(?=$|[\s@;&|"'])`,
+const RUNNERS = String.raw`\b(npx|bunx|pnpx|npm exec|npm x|bun x|(?:pnpm|yarn) dlx)\s+`
+const THIRD_PARTY_SPEC = String.raw`["']?(?:@ai-harness\/(?:cli|sync)|harness|harness-manager)(?=$|[\s@;&|"'])`
+/** O comando pedido é um nome de terceiro. */
+const REMOTE_RUN = new RegExp(String.raw`${RUNNERS}((?:-\S+\s+)*)${THIRD_PARTY_SPEC}`, 'g')
+/** `-p`/`--package` pede um pacote de terceiro, qualquer que seja o comando. */
+const REMOTE_PACKAGE = new RegExp(
+  String.raw`${RUNNERS}((?:(?:-p|--package)\s+\S+\s+|-\S+\s+)*?)(?:-p|--package)(?:=|\s+)${THIRD_PARTY_SPEC}`,
   'g',
 )
 
@@ -90,7 +94,8 @@ export function runsThirdPartyHarness(command: string, localInstall = false): bo
     .filter(part => !/^\s*(?:-\s+)?(?:run:\s*|RUN\s+)?(?:echo|printf)\b/.test(part))
     .join('\n')
   if (installsFromRegistry(command)) return true
-  return [...executed.matchAll(REMOTE_RUN)].some(([, runner, flags]) => {
+  const runs = [REMOTE_RUN, REMOTE_PACKAGE].flatMap(pattern => [...executed.matchAll(pattern)])
+  return runs.some(([, runner, flags]) => {
     if (/(^|\s)--(no|no-install|offline)\s/.test(flags)) return false
     // `--package=kit-harness harness`: o binário vem deste pacote
     if (new RegExp(String.raw`(^|\s)--package=["']?${PACKAGE_NAME}(?=$|[\s@"'])`).test(flags)) return false
@@ -116,7 +121,7 @@ export async function hasLocalHarness(root: string): Promise<boolean> {
   const versions: unknown[] = FIELDS.map(field => pkg?.[field]?.[PACKAGE_NAME]).filter(v => v !== undefined)
   // um alias (`npm:outro`) ou um fork no git com o mesmo nome não é este projeto
   const ours = versions.length > 0 && versions.every(v =>
-    typeof v === 'string' && (isTrustedSource(v) || REGISTRY_VERSION.test(v)))
+    typeof v === 'string' && (isTrustedSource(v) || v.startsWith('catalog:') || REGISTRY_VERSION.test(v)))
   return ours || hasOldNameFromSource(root)
 }
 
@@ -140,6 +145,6 @@ export async function warnThirdPartyHarnessDep(root: string): Promise<void> {
   console.warn(
     `⚠️  package.json: ${found.join(', ')} vem do npm e é um pacote de TERCEIRO, não este projeto ` +
     `("${PACKAGE_NAME}").\n` +
-    '   Remova a dependência antes do próximo install e use `npm install -D ${PACKAGE_NAME}`.\n',
+    `   Remova a dependência antes do próximo install e use \`npm install -D ${PACKAGE_NAME}\`.\n`,
   )
 }
