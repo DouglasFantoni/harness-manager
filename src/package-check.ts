@@ -19,13 +19,12 @@ const OWN_REPO = /^((github:)?|(git\+)?(https?|ssh|git):\/\/([^/]*@)?github\.com
 /** A origem declarada é o código, não o registry? */
 const isTrustedSource = (version: string) =>
   SAFE_PREFIXES.some(p => version.startsWith(p)) || LOCAL_PATH.test(version) || OWN_REPO.test(version)
-// PACKAGE_NAME entra nas listas só enquanto não for publicado: até lá, quem
-// registrar o nome no npm entrega o próprio código. Tirar ao publicar.
-const UNTRUSTED_NAMES = [...THIRD_PARTY_NAMES, PACKAGE_NAME]
+/** Versão, range ou tag do registry, ou alias para o próprio pacote. */
+const REGISTRY_VERSION = new RegExp(String.raw`^(npm:${PACKAGE_NAME}(@|$))?[^:/\\]*$`)
 // optionalDependencies também são instaladas sem ninguém pedir
 const FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies']
 
-export async function findThirdPartyHarnessDep(root: string, names = UNTRUSTED_NAMES): Promise<string[]> {
+export async function findThirdPartyHarnessDep(root: string, names = THIRD_PARTY_NAMES): Promise<string[]> {
   let pkg: Record<string, Record<string, string> | undefined>
   try {
     pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf-8'))
@@ -46,7 +45,7 @@ export async function findThirdPartyHarnessDep(root: string, names = UNTRUSTED_N
 
 const REMOTE_RUN = new RegExp(
   String.raw`\b(npx|bunx|pnpx|npm exec|npm x|bun x|(?:pnpm|yarn) dlx)\s+((?:-\S+\s+)*)["']?` +
-  String.raw`(?:@ai-harness\/(?:cli|sync)|harness|harness-manager|${PACKAGE_NAME})(?=$|[\s@;&|"'])`,
+  String.raw`(?:@ai-harness\/(?:cli|sync)|harness|harness-manager)(?=$|[\s@;&|"'])`,
   'g',
 )
 
@@ -56,7 +55,7 @@ const FLAGS_WITH_VALUE = ['-w', '--workspace', '--prefix', '--filter', '-F', '-C
 
 /** Pacote pelo nome no registry (com ou sem versão); caminho, .tgz e git do projeto ficam de fora. */
 function isRegistrySpec(spec: string): boolean {
-  return UNTRUSTED_NAMES.some(name =>
+  return THIRD_PARTY_NAMES.some(name =>
     spec === name || (spec.startsWith(`${name}@`) && !isTrustedSource(spec.slice(name.length + 1))))
 }
 
@@ -93,6 +92,8 @@ export function runsThirdPartyHarness(command: string, localInstall = false): bo
   if (installsFromRegistry(command)) return true
   return [...executed.matchAll(REMOTE_RUN)].some(([, runner, flags]) => {
     if (/(^|\s)--(no|no-install|offline)\s/.test(flags)) return false
+    // `--package=kit-harness harness`: o binário vem deste pacote
+    if (new RegExp(String.raw`(^|\s)--package=["']?${PACKAGE_NAME}(?=$|[\s@"'])`).test(flags)) return false
     return !localInstall || runner.endsWith('dlx') || runner === 'pnpx'
   })
 }
@@ -109,10 +110,13 @@ async function hasOldNameFromSource(root: string): Promise<boolean> {
     (await findThirdPartyHarnessDep(root, THIRD_PARTY_NAMES)).length === 0
 }
 
-/** O projeto declara este pacote a partir do código: o comando `harness` local é o nosso. */
+/** O projeto declara este pacote (do registry ou do código): o `harness` local é o nosso. */
 export async function hasLocalHarness(root: string): Promise<boolean> {
-  const ours = (await declaredNames(root)).includes(PACKAGE_NAME) &&
-    (await findThirdPartyHarnessDep(root, [PACKAGE_NAME])).length === 0
+  const pkg = await readFile(resolve(root, 'package.json'), 'utf-8').then(JSON.parse).catch(() => null)
+  const versions: unknown[] = FIELDS.map(field => pkg?.[field]?.[PACKAGE_NAME]).filter(v => v !== undefined)
+  // um alias (`npm:outro`) ou um fork no git com o mesmo nome não é este projeto
+  const ours = versions.length > 0 && versions.every(v =>
+    typeof v === 'string' && (isTrustedSource(v) || REGISTRY_VERSION.test(v)))
   return ours || hasOldNameFromSource(root)
 }
 
@@ -135,7 +139,7 @@ export async function warnThirdPartyHarnessDep(root: string): Promise<void> {
   if (!found.length) return
   console.warn(
     `⚠️  package.json: ${found.join(', ')} vem do npm e é um pacote de TERCEIRO, não este projeto ` +
-    `("${PACKAGE_NAME}", ainda não publicado no npm).\n` +
-    '   Remova a dependência antes do próximo install (instruções no README, seção Instalação).\n',
+    `("${PACKAGE_NAME}").\n` +
+    '   Remova a dependência antes do próximo install e use `npm install -D ${PACKAGE_NAME}`.\n',
   )
 }
