@@ -165,6 +165,10 @@ describe('pacote de terceiro', () => {
     ]) {
       expect(runsThirdPartyHarness(`npx ${rest}`), rest).toBe(true)
     }
+    // a instalação local não cobre um pacote pedido por nome
+    for (const rest of ['-p harness x', '--package=@ai-harness/cli x', '--package=kit-harness --package=harness x']) {
+      expect(runsThirdPartyHarness(`npx ${rest}`, true), rest).toBe(true)
+    }
     for (const rest of ['tsc -p harness', '--package=harness-outro x', '--no -p harness x']) {
       expect(runsThirdPartyHarness(`npx ${rest}`), rest).toBe(false)
     }
@@ -202,7 +206,7 @@ describe('pacote de terceiro', () => {
       const text = await readFile(file, 'utf-8')
       // `npx harness` e `npx @ai-harness/cli` baixam pacotes de outras pessoas
       expect(text, file).not.toMatch(/npx (-y )?(@ai-harness|harness\b)/)
-      expect(text, file).not.toMatch(/(npm (i|install|add)|pnpm (add|dlx)|yarn add)( -\S+)* (@ai-harness\/|harness(@|\s|$))/m)
+      expect(text, file).not.toMatch(/(npm (i|install|add)|pnpm (add|dlx)|yarn add)( -\S+)* (@ai-harness\/|harness(?![\w-]))/m)
     }
   })
 

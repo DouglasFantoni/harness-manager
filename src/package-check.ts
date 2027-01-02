@@ -85,8 +85,8 @@ function installsFromRegistry(command: string): boolean {
 
 /**
  * O comando baixa do registry algo que não é este projeto? Com `localInstall` (o projeto
- * declara o harness), só os que ignoram a instalação local (`dlx`) contam.
- * Instalar pelo nome baixa sempre.
+ * declara o harness), o comando pelo nome usa a cópia local e só os que a ignoram (`dlx`) contam.
+ * `-p`/`--package` de terceiro e instalar pelo nome baixam sempre.
  */
 export function runsThirdPartyHarness(command: string, localInstall = false): boolean {
   // citar o comando num `echo` não o executa
@@ -94,13 +94,13 @@ export function runsThirdPartyHarness(command: string, localInstall = false): bo
     .filter(part => !/^\s*(?:-\s+)?(?:run:\s*|RUN\s+)?(?:echo|printf)\b/.test(part))
     .join('\n')
   if (installsFromRegistry(command)) return true
-  const runs = [REMOTE_RUN, REMOTE_PACKAGE].flatMap(pattern => [...executed.matchAll(pattern)])
-  return runs.some(([, runner, flags]) => {
+  return [REMOTE_RUN, REMOTE_PACKAGE].some(pattern => [...executed.matchAll(pattern)].some(([, runner, flags]) => {
     if (/(^|\s)--(no|no-install|offline)\s/.test(flags)) return false
+    if (pattern === REMOTE_PACKAGE) return true
     // `--package=kit-harness harness`: o binário vem deste pacote
     if (new RegExp(String.raw`(^|\s)--package=["']?${PACKAGE_NAME}(?=$|[\s@"'])`).test(flags)) return false
     return !localInstall || runner.endsWith('dlx') || runner === 'pnpx'
-  })
+  }))
 }
 
 async function declaredNames(root: string): Promise<string[]> {
