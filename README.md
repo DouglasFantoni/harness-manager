@@ -27,16 +27,10 @@
 
 O pacote se chama **`kit-harness`** e instala dois comandos equivalentes: `harness` e `kit-harness`.
 
-**Ele ainda não está publicado no npm.** Instale a partir do código. Não use `npx` nem instale pelo nome: o registry entregaria o pacote que alguém tenha publicado com esse nome, e não este projeto. Os nomes `@ai-harness/cli`, `harness` e `harness-manager` no registry já são pacotes de terceiros.
-
 Requer Node 18 ou superior (`sync --watch` no Linux pede Node 20).
 
 ```bash
-git clone https://github.com/DouglasFantoni/harness-manager.git
-cd harness-manager
-npm ci
-npm pack                                  # compila e gera kit-harness-1.0.0.tgz
-npm install -g ./kit-harness-1.0.0.tgz    # comandos `harness` e `kit-harness` em qualquer projeto
+npm install -g kit-harness    # comandos `harness` e `kit-harness` em qualquer projeto
 ```
 
 Depois, dentro do seu projeto:
@@ -46,11 +40,23 @@ harness init
 harness sync
 ```
 
-Para instalar por projeto, aponte o gerenciador de pacotes para o arquivo gerado (ex.: `npm install -D /caminho/para/kit-harness-1.0.0.tgz`).
+Para instalar por projeto: `npm install -D kit-harness`, e chame o comando por um script do `package.json` (ex.: `"harness:sync": "harness sync"`).
 
-Para atualizar: `git pull` no clone e repita `npm ci`, `npm pack` e `npm install -g`.
+Para atualizar: `npm install -g kit-harness@latest`.
+
+**Atenção ao nome:** instale sempre `kit-harness`. Os nomes `@ai-harness/cli`, `harness` e `harness-manager` no registry são pacotes de terceiros, e o comando `harness` não deve ser baixado via npx.
 
 Se o seu `package.json` tem `"@ai-harness/cli": "latest"` (adicionado por versões antigas do `init`), remova a dependência antes do próximo install: esse nome é de outra pessoa. O `harness sync` avisa enquanto ela estiver lá.
+
+### A partir do código
+
+```bash
+git clone https://github.com/DouglasFantoni/harness-manager.git
+cd harness-manager
+npm ci
+npm pack                                  # compila e gera kit-harness-<versão>.tgz
+npm install -g ./kit-harness-1.0.0.tgz    # troque pela versão gerada no passo anterior
+```
 
 ---
 

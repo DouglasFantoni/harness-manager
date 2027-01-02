@@ -7,11 +7,16 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ---
 
-## [Não publicado]
+## [1.0.0] — 2026-12-28
+
+Primeira versão publicada no npm, como `kit-harness`.
+
+### Removido
+- Os source maps saem do pacote publicado (apontavam para `src/`, que não vai no `.tgz`)
+- O scaffold não copia mais para o projeto a spec interna `specs/harness-traces/`, que o `/harness:spec-check` analisava como se fosse do projeto. Quem já a tem pode apagar a pasta `.harness/specs/harness-traces/`
 
 ### Corrigido
 - `doctor`: cópia antiga numa pasta que contém a `skills.source` volta a ser apontada; a fonte na pasta de um espelho inativo não é mais acusada de sobra
-- `doctor`: acusa a instalação global do `kit-harness` pelo nome e a dependência `kit-harness` por versão do registry, enquanto o pacote não é publicado
 - `external-source`: avisa de links para fora alcançados por um link interno e do `project-details.json` linkado para fora
 
 ### Adicionado
@@ -20,20 +25,19 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - `doctor`: lê `workspaces` e Dockerfiles, reconhece `npm x`/`bun x`, segue `@import` aninhado, não quebra com config malformada e não duplica `sync-blocked`.
 - `sync` e `doctor` (`external-source`) avisam quando regras, contexto, glossário, comandos ou hooks são links para fora do projeto
 - `doctor`: aponta sobras da cópia da pasta inteira de skills feita por versões antigas no Windows
-- `doctor` (`third-party-npx`) também acusa comandos que baixariam o `kit-harness` do registry, onde ele ainda não está publicado
 - `fail_closed` por hook em `.harness/hooks/index.json`, para quem quer o Cursor bloqueando quando o hook falha
 - `harness doctor`: diagnóstico somente leitura da instalação, com como resolver cada achado; sai com 1 em erro (`--strict` inclui avisos; `--json` para máquinas)
 
 ### Segurança
 - Os hooks de prompt do Cursor deixam de usar `failClosed: true`: uma falha ou demora do hook podia impedir o envio de mensagens. O próximo `sync` atualiza o `hooks.json`
 - `allowed-tools` deixa de pré-aprovar instalação, download ou execução de pacotes (`npm install x`, `go run url@latest`)
-- Instruções de instalação não usam mais `npx` nem o nome no registry enquanto o pacote não é publicado
+- Instruções e mensagens apontam para `kit-harness`; os nomes antigos e o `harness` do registry continuam acusados como pacotes de terceiro
 - Segurança: frontmatter `---js` não é mais executado; links (inclusive pendentes) não levam gravações nem cópias para fora do projeto; `token_env` só aceita nomes `HARNESS_*` ou liberados em `HARNESS_ALLOWED_TOKEN_ENVS`; resposta vazia ou em HTML da registry é recusada.
 - Segurança: `..` depois de link, `.harness/.state/` com links e skills que são link para fora (espelho do Copilot e `.mdc` do Cursor) também são barrados; o dry-run do Copilot passa a refletir o que o sync gravaria.
 - `sync --dry-run` simula o mesmo conteúdo do `sync`; skill nova com `globs` já carrega no primeiro `sync`; `skill-sync`, `rule-sync`, `metrics`, `memory` e `trace` recusam flag desconhecida.
 - `GITHUB_TOKEN` e tokens de registry só vão para o destino certo, por HTTPS
 - `init` não adiciona mais dependência ao `package.json` (o nome no npm é de terceiro); aviso para quem já a tem
-- A tag gera GitHub Release com o `.tgz`; nada é publicado no npm automaticamente
+- A tag gera GitHub Release com o `.tgz`; a publicação no npm é manual
 - `skill-add`, `rule-add`, `skill-sync` e `rule-sync` recusam nomes com `..`, `/` ou `\` (gravavam fora de `.harness/`)
 - Links por skill não são criados fora do projeto quando a pasta de destino é um link; caminhos de configuração no estilo Windows (`..\`, `C:\`) são recusados
 - Buscas remotas têm tempo limite de 30s
@@ -52,7 +56,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - Skills remotas sem Meta, falhas de verificação, placeholders crus, hooks acima do orçamento
 
 ### Alterado
-- O pacote passa a se chamar `kit-harness` (antes `@ai-harness/cli`, nome que no npm pertence a terceiro), ainda não publicado no npm (instale a partir do código: README, seção Instalação). O comando `harness` continua igual e ganha o sinônimo `kit-harness`; o `.tgz` gerado é `kit-harness-<versão>.tgz`
+- O pacote passa a se chamar `kit-harness` (antes `@ai-harness/cli`, nome que no npm pertence a terceiro), publicado no npm. O comando `harness` continua igual e ganha o sinônimo `kit-harness`; o `.tgz` gerado é `kit-harness-<versão>.tgz`
 - Um link por skill em vez de um link da pasta
 - Conteúdo gerado em bloco delimitado; `CLAUDE.md` e `.cursor/rules/` saem do `.gitignore` gerado
 - Comandos do Claude Code em `.claude/commands/harness/` (`/harness:*`)
@@ -68,7 +72,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ---
 
-## [1.0.0] — 2025
+## Desenvolvimento inicial — 2025 (não publicado no npm)
 
 ### Adicionado
 - Scaffold completo com hooks, skills, commands, memory e evolution
